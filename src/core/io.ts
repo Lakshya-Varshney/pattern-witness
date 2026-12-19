@@ -152,9 +152,10 @@ export function formatPlainReport(
 ): string {
   // Keep regular ASCII spaces readable while neutralizing newlines, controls, and bidi chars.
   const clean = (value: string) => value.split(' ').map(formatToken).join(' ');
+  const markerTrimmed = pattern.marker.replace(/^[ \t\r\n]+|[ \t\r\n]+$/g, '');
   const lines: string[] = [
     'Pattern Witness Report',
-    `Foundation: ${clean(pattern.width)} stitches | Marker: ${clean(pattern.marker.trim()) || 'none'} | First direction: ${pattern.direction === 'ltr' ? 'L -> R' : 'R -> L'} | Turning chains confirmed uncounted: ${pattern.confirmTurning ? 'yes' : 'no'}`,
+    `Foundation: ${clean(pattern.width)} stitches | Marker: ${markerTrimmed ? clean(markerTrimmed) : 'none'} | First direction: ${pattern.direction === 'ltr' ? 'L -> R' : 'R -> L'} | Turning chains confirmed uncounted: ${pattern.confirmTurning ? 'yes' : 'no'}`,
   ];
   if (report.stopped) {
     lines.push(`STOPPED at row ${report.stopped.row}: ${clean(report.stopped.message)}`);

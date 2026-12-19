@@ -1,5 +1,5 @@
 // Zero-install CLI runner sharing the exact DOM-independent src/core engine.
-// Usage: npm run check -- <pattern.json | -> [--repair] [--row <1-based>] [--preserve left|right] [--json]
+// Usage: node scripts/check.mjs <pattern.json | -> [--repair] [--row <1-based>] [--preserve left|right] [--json]
 
 import fs from 'node:fs';
 import path from 'node:path';
@@ -10,16 +10,30 @@ let fileArg = '';
 let wantRepair = false;
 let wantJson = false;
 let rowArg = '';
+let hasRowFlag = false;
 let preserve = 'left';
+let hasPreserveFlag = false;
 
 for (let i = 0; i < args.length; i++) {
   const arg = args[i];
   if (arg === '--repair') wantRepair = true;
   else if (arg === '--json') wantJson = true;
-  else if (arg === '--row' && i + 1 < args.length) rowArg = args[++i];
-  else if (arg === '--preserve' && i + 1 < args.length) preserve = args[++i];
-  else if (arg === '-h' || arg === '--help') {
-    console.log('Usage: npm run check -- <pattern.json | -> [--repair] [--row N] [--preserve left|right] [--json]');
+  else if (arg === '--row') {
+    if (i + 1 >= args.length) {
+      console.error('--row requires a positive integer value.');
+      process.exit(2);
+    }
+    hasRowFlag = true;
+    rowArg = args[++i];
+  } else if (arg === '--preserve') {
+    if (i + 1 >= args.length) {
+      console.error('--preserve requires "left" or "right".');
+      process.exit(2);
+    }
+    hasPreserveFlag = true;
+    preserve = args[++i];
+  } else if (arg === '-h' || arg === '--help') {
+    console.log('Usage: node scripts/check.mjs <pattern.json | -> [--repair] [--row N] [--preserve left|right] [--json]');
     process.exit(0);
   } else if (!arg.startsWith('-') || arg === '-') {
     fileArg = arg;
@@ -35,6 +49,10 @@ if (!fileArg) {
 }
 if (preserve !== 'left' && preserve !== 'right') {
   console.error('--preserve must be "left" or "right".');
+  process.exit(2);
+}
+if ((hasRowFlag || hasPreserveFlag) && !wantRepair) {
+  console.error('--row and --preserve require --repair.');
   process.exit(2);
 }
 
@@ -77,19 +95,25 @@ if ('error' in parsed) {
 
 const report = core.checkPattern(parsed.pattern);
 let repair = null;
-if (wantRepair && report.rows.length > 0) {
+if (wantRepair) {
   let targetIndex = -1;
-  if (rowArg) {
+  if (hasRowFlag) {
     if (!/^[1-9][0-9]*$/.test(rowArg)) {
       console.error('--row must be a positive integer.');
       process.exit(2);
     }
     targetIndex = Number(rowArg) - 1;
+    if (report.rows.length > 0 && targetIndex >= report.rows.length) {
+      console.error(`--row ${rowArg} is out of range (traced ${report.rows.length} ${report.rows.length === 1 ? 'row' : 'rows'}).`);
+      process.exit(2);
+    }
   } else {
     targetIndex = report.rows.findIndex(r => r.checks.mirror.verdict === 'fail' || r.checks.edge.verdict === 'fail');
     if (targetIndex === -1) targetIndex = 0;
   }
-  repair = core.suggestRepair(parsed.pattern, targetIndex, preserve);
+  if (report.rows.length > 0) {
+    repair = core.suggestRepair(parsed.pattern, targetIndex, preserve);
+  }
 }
 
 if (wantJson) {

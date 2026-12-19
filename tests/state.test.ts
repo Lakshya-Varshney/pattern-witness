@@ -148,6 +148,17 @@ describe('pure UI state controller', () => {
     expect(spoofText).not.toContain('\nFAKE: PASS');
     expect(spoofText).toContain('U+000A');
     expect(spoofText).toContain('U+202E');
+
+    const nbspMarker = {
+      width: '8',
+      marker: '\u00A0',
+      direction: 'ltr' as const,
+      confirmTurning: true,
+      rows: [{ text: '8sc', expected: '', replacement: '', mirror: false, edge: false, setup: 'uncounted' as const }],
+    };
+    const nbspText = formatPlainReport(nbspMarker, checkPattern(nbspMarker), null);
+    expect(nbspText).toContain('Marker: U+00A0');
+    expect(nbspText).not.toContain('Marker: none');
   });
 
   it('validates every JSON sample file in examples/ through parsePatternJson and checkPattern', () => {
