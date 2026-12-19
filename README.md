@@ -136,6 +136,7 @@ Pattern Witness focuses narrowly on applying **two independent, author-declared 
 ## Repository Layout
 
 ```text
+vite.config.ts              Relative asset base ('./') for portable builds
 index.html                  Browser entry point (with inline SVG favicon)
 src/
   core/                     DOM-independent checker engine

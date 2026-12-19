@@ -405,9 +405,10 @@ describe('empty, malformed, oversized, and ambiguous inputs', () => {
     const zwsp = checkPattern(pattern({ width: '8', rows: [{ ...emptyRow(), text: '\u200B4sc' }] }));
     expect(zwsp.stopped?.message).toContain('U+200B');
 
-    const bidi = checkPattern(pattern({ width: '8', rows: [{ ...emptyRow(), text: '\u202E4sc\u2060' }] }));
+    const bidi = checkPattern(pattern({ width: '8', rows: [{ ...emptyRow(), text: '\u202E4sc\u2060\u034F' }] }));
     expect(bidi.stopped?.message).toContain('U+202E');
     expect(bidi.stopped?.message).toContain('U+2060');
+    expect(bidi.stopped?.message).toContain('U+034F');
 
     const nnbsp = checkPattern(pattern({ width: '8', rows: [{ ...emptyRow(), text: '2sc\u202F2sc' }] }));
     expect(nnbsp.stopped?.message).toContain('U+202F');

@@ -4,7 +4,7 @@ export const consumption: Record<Stitch, number> = { sc: 1, inc: 1, dec: 2 };
 export const production: Record<Stitch, number> = { sc: 1, inc: 2, dec: 1 };
 
 const ASCII_TRIM = /^[ \t\r\n]+|[ \t\r\n]+$/g;
-const INVISIBLE_OR_FORMAT = /[\p{Cc}\p{Cf}\p{Zs}\p{Zl}\p{Zp}]/u;
+const INVISIBLE_OR_FORMAT = /[\p{Cc}\p{Cf}\p{Zs}\p{Zl}\p{Zp}\u034F]/u;
 
 export function formatToken(token: string): string {
   // Make control, bidi, joiner, and non-ASCII space characters visible as U+XXXX.

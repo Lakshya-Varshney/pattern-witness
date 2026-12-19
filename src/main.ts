@@ -410,8 +410,25 @@ appEl.addEventListener('click', event => {
 });
 
 document.addEventListener('keydown', event => {
-  if (event.key === 'Escape' && state.showPrintModal) {
+  if (!state.showPrintModal) return;
+  if (event.key === 'Escape') {
     closePrintModal();
+    return;
+  }
+  if (event.key === 'Tab') {
+    const modal = appEl!.querySelector<HTMLElement>('.print-modal');
+    if (!modal) return;
+    const focusables = [...modal.querySelectorAll<HTMLElement>('button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])')];
+    if (!focusables.length) return;
+    const first = focusables[0];
+    const last = focusables[focusables.length - 1];
+    if (event.shiftKey && (document.activeElement === first || !modal.contains(document.activeElement))) {
+      event.preventDefault();
+      last.focus();
+    } else if (!event.shiftKey && (document.activeElement === last || !modal.contains(document.activeElement))) {
+      event.preventDefault();
+      first.focus();
+    }
   }
 });
 
