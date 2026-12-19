@@ -161,6 +161,13 @@ export function renderVerdictsHtml(
       `
       : '';
 
+    const rowInput = pattern.rows[row.number - 1];
+    const quickSwitch = rowInput?.mirror && !rowInput.edge
+      ? `<button type="button" class="btn btn-small" data-action="switch-rule" data-index="${row.number - 1}" data-to="edge">Switch to exact-edge</button>`
+      : rowInput?.edge && !rowInput.mirror
+        ? `<button type="button" class="btn btn-small" data-action="switch-rule" data-index="${row.number - 1}" data-to="mirror">Switch to mirror</button>`
+        : '';
+
     return `
       <div class="row-verdict-box" data-verdict-row="${row.number}">
         <div class="row-verdict-head">
@@ -168,10 +175,13 @@ export function renderVerdictsHtml(
             <strong>Row ${row.number}</strong>
             <span class="dir-pill">${dirLabel(row.trace.direction)}</span>
             <span class="panel-note" style="margin-left:6px">
-              <code>${esc(pattern.rows[row.number - 1]?.text ?? '')}</code>
+              <code>${esc(rowInput?.text ?? '')}</code>
             </span>
           </div>
-          <span class="panel-note" style="margin:0">${row.trace.outputWidth} output sts</span>
+          <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+            ${quickSwitch}
+            <span class="panel-note" style="margin:0">${row.trace.outputWidth} output sts</span>
+          </div>
         </div>
         <div class="check-pills">
           <div class="check-pill" data-check="count" data-row="${row.number}">
@@ -302,6 +312,29 @@ export function renderRepairHtml(
       detailHtml = `<div style="margin-top:8px"><strong>${partialHeading}</strong><ul class="replay-list">${partialList}</ul></div>`;
     }
 
+    const swapAuditHtml = repair.pairsScanned > 0
+      ? `
+        <details class="swaps-details">
+          <summary>Audit log: ${repair.pairsScanned} candidate swap ${repair.pairsScanned === 1 ? 'pair' : 'pairs'} scanned · ${repair.evaluatedSwaps.length} replayed</summary>
+          ${repair.evaluatedSwaps.length
+            ? `<table class="swaps-table">
+                <thead><tr><th>Swap</th><th>Proposed row</th><th>Verdict</th><th>Replay result</th></tr></thead>
+                <tbody>
+                  ${repair.evaluatedSwaps.map(s => `
+                    <tr>
+                      <td><code>#${s.fromPosition} → #${s.toPosition}</code></td>
+                      <td><code>${esc(s.proposedText)}</code></td>
+                      <td>${badgeHtml(s.status === 'safe' ? 'pass' : 'blocked', s.status)}</td>
+                      <td>${esc(s.summary)}</td>
+                    </tr>
+                  `).join('')}
+                </tbody>
+              </table>`
+            : `<p class="panel-note" style="margin:6px 0 0">Every candidate pair failed local checks in O(W), so no downstream replay was needed.</p>`}
+        </details>
+      `
+      : '';
+
     bodyHtml = `
       <div class="repair-box ${repair.status}" data-repair-status="${repair.status}">
         <div style="display:flex; flex-wrap:wrap; justify-content:space-between; gap:8px; align-items:center; margin-bottom:6px;">
@@ -310,6 +343,7 @@ export function renderRepairHtml(
         </div>
         <p style="margin:0; font-size:13px;">${esc(repair.reason)}</p>
         ${detailHtml}
+        ${swapAuditHtml}
       </div>
     `;
   }

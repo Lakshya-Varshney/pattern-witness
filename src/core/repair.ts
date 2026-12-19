@@ -59,6 +59,14 @@ export interface PartialRuleFix {
   proposedText: string;
 }
 
+export interface EvaluatedSwapSummary {
+  fromPosition: number;
+  toPosition: number;
+  proposedText: string;
+  status: 'safe' | 'blocked';
+  summary: string;
+}
+
 export interface RepairCandidate {
   row: number;
   preserve: Side;
@@ -84,6 +92,8 @@ export interface RepairResult {
   candidate?: RepairCandidate;
   conflictingFindings: Finding[];
   partialFixes: PartialRuleFix[];
+  evaluatedSwaps: EvaluatedSwapSummary[];
+  pairsScanned: number;
 }
 
 function formatStitches(stitches: Stitch[]): string {
@@ -353,6 +363,8 @@ export function suggestRepair(pattern: PatternInput, rowIndex: number, preserve:
         : `Row ${rowNumber} is unavailable.`,
       conflictingFindings: [],
       partialFixes: [],
+      evaluatedSwaps: [],
+      pairsScanned: 0,
     };
   }
 
@@ -366,6 +378,8 @@ export function suggestRepair(pattern: PatternInput, rowIndex: number, preserve:
       reason: 'Enable mirror shaping or exact-edge widening on this row before generating a repair.',
       conflictingFindings,
       partialFixes: [],
+      evaluatedSwaps: [],
+      pairsScanned: 0,
     };
   }
 
@@ -378,6 +392,8 @@ export function suggestRepair(pattern: PatternInput, rowIndex: number, preserve:
       reason: `Cannot repair with a stitch swap: ${targetRow.checks.count.message} Moving an increase preserves the output stitch count.`,
       conflictingFindings,
       partialFixes: [],
+      evaluatedSwaps: [],
+      pairsScanned: 0,
     };
   }
 
@@ -393,6 +409,8 @@ export function suggestRepair(pattern: PatternInput, rowIndex: number, preserve:
       reason: `${targetRow.checks.mirror.message}${edgeNote}`,
       conflictingFindings,
       partialFixes: [],
+      evaluatedSwaps: [],
+      pairsScanned: 0,
     };
   }
 
@@ -405,6 +423,8 @@ export function suggestRepair(pattern: PatternInput, rowIndex: number, preserve:
       reason: 'This row already passes all enabled checks.',
       conflictingFindings: [],
       partialFixes: [],
+      evaluatedSwaps: [],
+      pairsScanned: 0,
     };
   }
 
@@ -446,11 +466,14 @@ export function suggestRepair(pattern: PatternInput, rowIndex: number, preserve:
 
   const validCandidates: RepairCandidate[] = [];
   const partialFixes: PartialRuleFix[] = [];
+  const evaluatedSwaps: EvaluatedSwapSummary[] = [];
   const seenPartial = new Set<string>();
   const expectedCount = targetRow.trace.outputWidth;
   const dirLabel = rowDirection(pattern.direction, rowIndex) === 'ltr' ? 'left to right' : 'right to left';
+  let pairsScanned = 0;
 
   for (const { from, to, crossedGap } of pairs) {
+    pairsScanned++;
     const passesMirror = !targetInput.mirror || (inputGap !== null && swapSatisfiesMirror(incSet, decMirrorOk, inputGap, inputWidth, from, to));
     const passesEdge = !targetInput.edge || swapSatisfiesEdge(incSet, decPairs.length, inputWidth, from, to);
 
@@ -497,8 +520,24 @@ export function suggestRepair(pattern: PatternInput, rowIndex: number, preserve:
       ...diff,
     };
 
+    const isSafe = candidate.regressions.length === 0;
+    if (evaluatedSwaps.length < 12) {
+      const firstReg = candidate.regressions[0];
+      evaluatedSwaps.push({
+        fromPosition: from,
+        toPosition: to,
+        proposedText: swapped.text,
+        status: isSafe ? 'safe' : 'blocked',
+        summary: isSafe
+          ? 'Passes all enabled checks with no downstream regression.'
+          : firstReg
+            ? `Row ${firstReg.row} (${firstReg.rule}/${firstReg.kind}): ${firstReg.message}`
+            : 'Blocked by downstream regression.',
+      });
+    }
+
     // Return the shortest safe candidate immediately to avoid redundant full replays.
-    if (candidate.regressions.length === 0) {
+    if (isSafe) {
       return {
         row: rowNumber,
         preserve,
@@ -508,6 +547,8 @@ export function suggestRepair(pattern: PatternInput, rowIndex: number, preserve:
         candidate,
         conflictingFindings,
         partialFixes,
+        evaluatedSwaps,
+        pairsScanned,
       };
     }
 
@@ -525,6 +566,8 @@ export function suggestRepair(pattern: PatternInput, rowIndex: number, preserve:
       candidate: blocked,
       conflictingFindings,
       partialFixes,
+      evaluatedSwaps,
+      pairsScanned,
     };
   }
 
@@ -541,6 +584,8 @@ export function suggestRepair(pattern: PatternInput, rowIndex: number, preserve:
         : 'No single swap satisfies both enabled rules.',
       conflictingFindings,
       partialFixes,
+      evaluatedSwaps,
+      pairsScanned,
     };
   }
 
@@ -560,6 +605,8 @@ export function suggestRepair(pattern: PatternInput, rowIndex: number, preserve:
       reason,
       conflictingFindings,
       partialFixes,
+      evaluatedSwaps,
+      pairsScanned,
     };
   }
 
@@ -575,5 +622,7 @@ export function suggestRepair(pattern: PatternInput, rowIndex: number, preserve:
     reason,
     conflictingFindings,
     partialFixes,
+    evaluatedSwaps,
+    pairsScanned,
   };
 }

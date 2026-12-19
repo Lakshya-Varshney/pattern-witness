@@ -131,6 +131,8 @@ describe('pure UI state controller', () => {
     const ev = evaluateState(state);
     const text = formatPlainReport(state.pattern, ev.report, ev.repair);
     expect(text).toContain('Pattern Witness Report');
+    expect(text).toContain('Row 1 (L -> R): "inc 3sc inc 3sc"');
+    expect(text).not.toContain('U+0020');
     expect(text).toContain('Repair (row 1, preserve left): [blocked]');
     expect(text).toContain('Scope: Verdicts apply strictly to the declared rule(s)');
 

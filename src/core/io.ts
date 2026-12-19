@@ -150,7 +150,8 @@ export function formatPlainReport(
   report: import('./model').Report,
   repair: import('./repair').RepairResult | null,
 ): string {
-  const clean = (value: string) => formatToken(value);
+  // Keep regular ASCII spaces readable while neutralizing newlines, controls, and bidi chars.
+  const clean = (value: string) => value.split(' ').map(formatToken).join(' ');
   const lines: string[] = [
     'Pattern Witness Report',
     `Foundation: ${clean(pattern.width)} stitches | Marker: ${clean(pattern.marker.trim()) || 'none'} | First direction: ${pattern.direction === 'ltr' ? 'L -> R' : 'R -> L'} | Turning chains confirmed uncounted: ${pattern.confirmTurning ? 'yes' : 'no'}`,

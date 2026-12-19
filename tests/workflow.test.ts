@@ -213,6 +213,14 @@ describe('end-to-end judge workflow and rendered outputs', () => {
 
     const verdictHtml = renderVerdictsHtml(lossEx.pattern, report, null);
     expect(verdictHtml).toContain('Copy report');
+    expect(verdictHtml).toContain('Switch to mirror');
+
+    const switchEx = EXAMPLES.find(e => e.id === 'judge-switch-2-7')!;
+    const switchHtml = renderVerdictsHtml(switchEx.pattern, checkPattern(switchEx.pattern), null);
+    expect(switchHtml).toContain('Switch to exact-edge');
+
+    expect(html).toContain('Audit log:');
+    expect(html).toContain('candidate swap pairs scanned');
 
     // Cascading shift across 7 rows shows the truncation notice instead of silently dropping rows.
     const cascade = {

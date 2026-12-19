@@ -286,6 +286,17 @@ appEl.addEventListener('click', event => {
   if (action === 'jump-example' && button.dataset.exampleId) {
     state = loadExampleState(state, button.dataset.exampleId);
     renderFull();
+  } else if (action === 'switch-rule') {
+    const idx = Number(button.dataset.index);
+    const to = button.dataset.to;
+    if (to === 'edge') {
+      state = setRowField(state, idx, 'mirror', false);
+      state = setRowField(state, idx, 'edge', true);
+    } else if (to === 'mirror') {
+      state = setRowField(state, idx, 'edge', false);
+      state = setRowField(state, idx, 'mirror', true);
+    }
+    renderFull();
   } else if (action === 'add-row') {
     state = addRowState(state);
     renderFull();

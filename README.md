@@ -20,6 +20,9 @@ npm test
 # Run the isolated 8-mutation suite (copies src/tests to temp dir; never edits repo)
 npm run verify:mutations
 
+# Check a pattern JSON file or stdin from the terminal (exit 0 pass, 1 issue, 2 bad input)
+node scripts/check.mjs examples/downstream-marker-loss.json --repair
+
 # Start the local development server
 npm run dev
 
@@ -36,8 +39,8 @@ Use the **60s judge tour** pill bar at the top of the app (or the **Example** dr
 
 1. **Open the built app** (`npm run preview` → open the printed local URL). It starts on an **8-stitch foundation** with a marker after stitch **4**, left-to-right row `sc inc 4sc inc sc` (**increases at physical 2 and 7**, **output count 10**), **Mirror shaping** ON.
    - Expected verdict: **Count: PASS (10)**, **Mirror shaping: PASS** (*"Increases mirror around the marker."*), **Exact-edge: UNCHECKED**.
-2. **Switch the declared rule** on the unchanged row: uncheck **Mirror shaping** and check **Exact-edge widening**.
-   - Verdict changes immediately to **Exact-edge: FAIL** (*"Use an increase at each edge and single crochet everywhere between."*) while **Count remains 10 (PASS)**. Repair replay reports **No single-move fix** because both increases sit one stitch inward.
+2. **Switch the declared rule** on the unchanged row: click **Switch to exact-edge** right in the Row 1 verdict header (or toggle the checkboxes in the left column).
+   - Verdict changes immediately to **Exact-edge: FAIL** (*"Use an increase at each edge and single crochet everywhere between."*) while **Count remains 10 (PASS)**. Repair replay reports **No single-move fix** because both increases sit one stitch inward. Expand the **Audit log** line to verify every scanned candidate swap pair.
 3. **Edit and link a finding**: turn **Mirror shaping** back on, uncheck **Exact-edge widening**, and edit the row to `2sc inc 3sc inc sc` (increases at 3 and 7, still 10 outputs). Click the failing **mirror** finding to highlight physical stitch **#7** in the fixed left-to-right fabric diagram and the matching `inc` token in working order simultaneously.
 4. **Apply a verified safe repair**: keep **Preserve side: Left side**. Repair replay displays the **Before / After** mini stitch strip moving physical stitch **7 → 6** (`2sc inc 2sc inc 2sc`). Click **Apply verified repair** (explicit user action); mirror shaping flips to **PASS**.
 5. **Inspect a blocked downstream regression (3 rows)**: click **"3. Blocked marker loss (3 rows)"**.
@@ -137,6 +140,7 @@ Pattern Witness focuses narrowly on applying **two independent, author-declared 
 ## Repository Layout
 
 ```text
+.github/workflows/ci.yml   GitHub Actions CI (npm ci, test, build, verify:mutations)
 vite.config.ts              Relative asset base ('./') for portable builds
 index.html                  Browser entry point (with inline SVG favicon)
 src/
@@ -159,6 +163,7 @@ src/
   styles.css                Screen and @media print layouts
 examples/                   Importable sample JSON fixtures
 scripts/
+  check.mjs                 Terminal CLI runner sharing src/core via in-memory esbuild
   mutation-check.mjs        Isolated 8-mutation test runner (npm run verify:mutations)
 tests/
   fixtures/reviewed.ts      Hand-traced multi-row and edge fixtures
@@ -171,4 +176,4 @@ tests/
 
 ## AI Assistance Disclosure
 
-Built using AI coding assistance (**Antigravity** / **Gemini Helium (High / XHigh)**) during the Code Olympics Winter 2026 build window. AI assistance was used to implement `src/core/repair.ts`, `src/core/io.ts`, `src/core/examples.ts`, the browser UI and pure state controller (`vite.config.ts`, `index.html`, `src/styles.css`, `src/ui/*`, `src/main.ts`), `examples/*.json`, `scripts/mutation-check.mjs`, the test suite (`tests/*`), this `README.md`, and automated browser/mutation/fuzz verification scripts (including multi-round adversarial review subagents that surfaced and verified fixes for `fail → worse fail`, `100 × 200` performance, `print.ts`, Unicode formatting, `main.ts` state sync, and modal focus trapping). The project blueprint and research notes (`pattern-witness-structure.md`, `pattern-witness-research.md`) and initial core scaffolding (`src/core/model.ts`, `parse.ts`, `trace.ts`, `check.ts`, `package.json`, `tsconfig.json`) were present in the repository at the start of the session; a TypeScript narrowing fix was applied to `src/core/check.ts` and strict ASCII whitespace parsing plus Unicode property formatting were applied to `src/core/parse.ts`. All reported test counts, timings, mutation results, and browser checks were executed directly against the code in this repository.
+Built using AI coding assistance (**Antigravity** / **Gemini Helium (High / XHigh)**) during the Code Olympics Winter 2026 build window. AI assistance was used to implement `src/core/repair.ts`, `src/core/io.ts`, `src/core/examples.ts`, the browser UI and pure state controller (`vite.config.ts`, `index.html`, `src/styles.css`, `src/ui/*`, `src/main.ts`), `examples/*.json`, `scripts/check.mjs`, `scripts/mutation-check.mjs`, `.github/workflows/ci.yml`, the test suite (`tests/*`), this `README.md`, and automated browser/mutation/fuzz verification scripts (including multi-round adversarial review subagents that surfaced and verified fixes for `fail → worse fail`, `100 × 200` performance, `print.ts`, Unicode formatting, JSON nesting safety, `main.ts` state sync, and modal focus trapping). The project blueprint and research notes (`pattern-witness-structure.md`, `pattern-witness-research.md`) and initial core scaffolding (`src/core/model.ts`, `parse.ts`, `trace.ts`, `check.ts`, `package.json`, `tsconfig.json`) were present in the repository at the start of the session; a TypeScript narrowing fix was applied to `src/core/check.ts` and strict ASCII whitespace parsing plus Unicode property formatting were applied to `src/core/parse.ts`. All reported test counts, timings, mutation results, and browser checks were executed directly against the code in this repository.
