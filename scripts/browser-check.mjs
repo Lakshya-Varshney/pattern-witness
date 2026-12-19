@@ -269,14 +269,25 @@ try {
   assert.equal(await page.locator('[data-diagram-row="1"] .token-chip.highlighted').innerText(), 'inc');
   assert.equal(await draftChip.evaluate(el => el === document.activeElement), true);
   assert.equal(await baseline.locator('[data-action="download-focused-witness"]').count(), 0);
+  assert.equal(await baseline.getByRole('button', { name: 'Copy errata summary' }).count(), 1);
+  await baseline.getByRole('button', { name: 'Print witness' }).click();
+  const silentPrintDialog = page.getByRole('dialog', { name: 'Printable comparison witness' });
+  await silentPrintDialog.waitFor();
+  assert.match(await silentPrintDialog.innerText(), /Placement review:[\s\S]*inc@2, inc@7[\s\S]*inc@3, inc@6/);
+  await page.keyboard.press('Escape');
   await page.setViewportSize({ width: 390, height: 844 });
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
   await page.setViewportSize({ width: 1440, height: 1000 });
-  console.log('PASS: baseline flags silent shaping move (2,7 -> 3,6), links draft coordinates, and skips focused export when no regression');
+  console.log('PASS: baseline flags silent shaping move (2,7 -> 3,6), links draft coordinates, matches Print witness, and skips focused export when no regression');
 
   // Priority 2: read-only marker replacement preview on row 3 (gap 6 fail, gap 7 pass, cancel, apply, undo).
   await demo('baseline-manual-edit');
   await rowText.fill('sc inc 5sc inc');
+  const balanceAudit = page.locator('[data-balance-audit]');
+  await balanceAudit.locator('summary').click();
+  assert.match(await balanceAudit.innerText(), /Shaping & count audit \(3 rows · net \+2 sts\)/);
+  assert.match(await balanceAudit.innerText(), /in 6 \| 2 → out 7 \| 3 \(diff 4\)/);
+  assert.match(await balanceAudit.innerText(), /in 7 \| 3 → marker lost/);
   assert.equal(await page.locator('#replacement-row-select').inputValue(), '3');
   const gapInput = page.locator('#replacement-gap-input');
   await gapInput.fill('0');
