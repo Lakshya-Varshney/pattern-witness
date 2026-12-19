@@ -593,7 +593,7 @@ input.mono {
   display: inline-flex;
   align-items: stretch;
   min-width: max-content;
-  padding: 6px 2px;
+  padding: 20px 2px 6px;
 }
 
 .fabric-cell {
@@ -674,7 +674,7 @@ input.mono {
 .gap-divider::after {
   content: attr(data-gap);
   position: absolute;
-  top: -10px;
+  top: -17px;
   left: 50%;
   transform: translateX(-50%);
   font-family: var(--font-mono);
@@ -682,7 +682,7 @@ input.mono {
   font-weight: 700;
   color: #fff;
   background: var(--marker);
-  padding: 0 4px;
+  padding: 1px 5px;
   border-radius: 3px;
   white-space: nowrap;
 }
