@@ -145,6 +145,43 @@ export function serializePatternJson(pattern: PatternInput): string {
   return JSON.stringify(pattern, null, 2);
 }
 
+const MAX_HASH_LENGTH = 65_536;
+
+/**
+ * Encodes a pattern into a URL-safe base64url hash fragment (#pattern=...).
+ */
+export function encodePatternHash(pattern: PatternInput): string {
+  const json = JSON.stringify(pattern);
+  const bytes = new TextEncoder().encode(json);
+  let binary = '';
+  for (const byte of bytes) binary += String.fromCharCode(byte);
+  const base64url = btoa(binary).replaceAll('+', '-').replaceAll('/', '_').replace(/=+$/, '');
+  return `#pattern=${base64url}`;
+}
+
+/**
+ * Decodes and strictly validates a #pattern=... URL hash fragment without throwing.
+ */
+export function decodePatternHash(hash: string): ImportResult | null {
+  if (!hash.startsWith('#pattern=')) return null;
+  if (hash.length > MAX_HASH_LENGTH) {
+    return { error: 'Shared link payload exceeds the maximum allowed URL length.' };
+  }
+  const encoded = hash.slice('#pattern='.length);
+  if (!encoded || !/^[A-Za-z0-9_-]+$/.test(encoded)) {
+    return { error: 'Shared link contains invalid base64url characters.' };
+  }
+  try {
+    const padded = encoded.replaceAll('-', '+').replaceAll('_', '/').padEnd(Math.ceil(encoded.length / 4) * 4, '=');
+    const binary = atob(padded);
+    const bytes = Uint8Array.from(binary, ch => ch.charCodeAt(0));
+    const json = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+    return parsePatternJson(json);
+  } catch {
+    return { error: 'Shared link could not be decoded.' };
+  }
+}
+
 export function formatPlainReport(
   pattern: PatternInput,
   report: import('./model').Report,

@@ -1,5 +1,5 @@
 import { EXAMPLES } from './core/examples';
-import { formatPlainReport, isValidSide, parsePatternJson, serializePatternJson } from './core/io';
+import { decodePatternHash, encodePatternHash, formatPlainReport, isValidSide, parsePatternJson, serializePatternJson } from './core/io';
 import type { Direction, Setup } from './core/model';
 import { renderDiagramHtml } from './ui/diagram';
 import { renderEditorHtml } from './ui/editor';
@@ -14,12 +14,14 @@ import {
   importPatternState,
   loadExampleState,
   moveRowState,
+  redoState,
   removeRowState,
   resetExampleState,
   selectStitchState,
   setFoundationField,
   setRowField,
   startNewSwatchState,
+  undoState,
 } from './ui/state';
 
 const CATEGORY_LABELS: Record<string, string> = {
@@ -38,6 +40,14 @@ const JUDGE_STEPS = [
 ];
 
 let state = createInitialState();
+if (window.location.hash.startsWith('#pattern=')) {
+  const decoded = decodePatternHash(window.location.hash);
+  if (decoded && 'pattern' in decoded) {
+    state = { ...importPatternState(state, decoded.pattern), past: [], future: [] };
+  } else if (decoded && 'error' in decoded) {
+    state = { ...state, showJsonModal: true, jsonError: decoded.error };
+  }
+}
 
 const appEl = document.querySelector<HTMLDivElement>('#app');
 if (!appEl) throw new Error('Missing #app root element.');
@@ -124,7 +134,13 @@ function renderModals(report: ReturnType<typeof evaluateState>['report'], repair
           <div style="display:flex; flex-wrap:wrap; gap:8px; justify-content:space-between; align-items:center;">
             <div style="display:flex; gap:8px; flex-wrap:wrap;">
               <button type="button" class="btn btn-primary btn-small" data-action="import-json">Load JSON</button>
+              <label class="btn btn-small" style="cursor:pointer;">
+                Load .json file
+                <input type="file" accept=".json,application/json" data-field="json-file" style="display:none;" />
+              </label>
+              <button type="button" class="btn btn-small" data-action="download-json">Download .json</button>
               <button type="button" class="btn btn-small" data-action="copy-json">Copy JSON</button>
+              <button type="button" class="btn btn-small" data-action="copy-share-link">Copy share link</button>
             </div>
             <span class="panel-note" style="margin:0">Runs locally in browser memory only.</span>
           </div>
@@ -135,6 +151,13 @@ function renderModals(report: ReturnType<typeof evaluateState>['report'], repair
   }
 
   modalSlot.innerHTML = '';
+}
+
+function syncHistoryButtons(): void {
+  const undoBtn = appEl!.querySelector<HTMLButtonElement>('[data-action="undo"]');
+  const redoBtn = appEl!.querySelector<HTMLButtonElement>('[data-action="redo"]');
+  if (undoBtn) undoBtn.disabled = state.past.length === 0;
+  if (redoBtn) redoBtn.disabled = state.future.length === 0;
 }
 
 function renderOutputsOnly(): void {
@@ -149,6 +172,7 @@ function renderOutputsOnly(): void {
   if (repairSlot) repairSlot.innerHTML = renderRepairHtml(report, effectiveRepairIndex, state.preserve, repair);
   if (printSlot) printSlot.innerHTML = renderPrintCardsHtml(state.pattern, report, repair);
   syncActiveRowAndPreset();
+  syncHistoryButtons();
   renderModals(report, repair);
 }
 
@@ -173,6 +197,8 @@ function renderFull(): void {
           <p class="subtitle">Check where flat single-crochet rows widen around a stitch marker or at both edges — without trusting row counts alone.</p>
         </div>
         <div class="masthead-actions">
+          <button type="button" class="btn btn-small" data-action="undo" ${state.past.length ? '' : 'disabled'} title="Undo last change">Undo</button>
+          <button type="button" class="btn btn-small" data-action="redo" ${state.future.length ? '' : 'disabled'} title="Redo change">Redo</button>
           <button type="button" class="btn" data-action="new-swatch">New swatch</button>
           <button type="button" class="btn" data-action="open-json">Import / export JSON</button>
           <button type="button" class="btn" data-action="open-print">Print sampler card</button>
@@ -275,6 +301,32 @@ appEl.addEventListener('change', event => {
   } else if (field === 'repair-preserve' && isValidSide(target.value)) {
     state = { ...state, preserve: target.value };
     renderOutputsOnly();
+  } else if (field === 'json-file') {
+    const file = (target as HTMLInputElement).files?.[0];
+    if (!file) return;
+    if (file.size > 262_144) {
+      state = { ...state, jsonError: 'Selected file exceeds the 256 KB import limit.' };
+      const { report, repair } = evaluateState(state);
+      renderModals(report, repair);
+      return;
+    }
+    file.text().then(text => {
+      const parsed = parsePatternJson(text);
+      if ('error' in parsed) {
+        state = { ...state, jsonError: parsed.error };
+        const { report, repair } = evaluateState(state);
+        renderModals(report, repair);
+        const area = appEl!.querySelector<HTMLTextAreaElement>('#json-pattern-input');
+        if (area) area.value = text;
+        return;
+      }
+      state = importPatternState(state, parsed.pattern);
+      renderFull();
+    }).catch(() => {
+      state = { ...state, jsonError: 'Could not read the selected file.' };
+      const { report, repair } = evaluateState(state);
+      renderModals(report, repair);
+    });
   }
 });
 
@@ -283,7 +335,13 @@ appEl.addEventListener('click', event => {
   if (!button) return;
   const action = button.dataset.action;
 
-  if (action === 'jump-example' && button.dataset.exampleId) {
+  if (action === 'undo') {
+    state = undoState(state);
+    renderFull();
+  } else if (action === 'redo') {
+    state = redoState(state);
+    renderFull();
+  } else if (action === 'jump-example' && button.dataset.exampleId) {
     state = loadExampleState(state, button.dataset.exampleId);
     renderFull();
   } else if (action === 'switch-rule') {
@@ -372,6 +430,29 @@ appEl.addEventListener('click', event => {
     } else {
       button.textContent = 'Unavailable';
     }
+  } else if (action === 'download-json') {
+    const raw = appEl!.querySelector<HTMLTextAreaElement>('#json-pattern-input')?.value ?? serializePatternJson(state.pattern);
+    const blob = new Blob([raw], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `${state.exampleId || 'pattern-witness'}.json`;
+    document.body.append(link);
+    link.click();
+    link.remove();
+    URL.revokeObjectURL(url);
+  } else if (action === 'copy-share-link') {
+    const shareHash = encodePatternHash(state.pattern);
+    const shareUrl = `${window.location.origin}${window.location.pathname}${shareHash}`;
+    window.history.replaceState(null, '', shareHash);
+    if (navigator.clipboard?.writeText) {
+      navigator.clipboard.writeText(shareUrl).then(
+        () => { button.textContent = 'Link copied'; },
+        () => { button.textContent = 'URL updated'; },
+      );
+    } else {
+      button.textContent = 'URL updated';
+    }
   } else if (action === 'close-print' || action === 'close-json') {
     closeActiveModal();
   } else if (action === 'close-modal-backdrop' && event.target === button) {
@@ -388,6 +469,30 @@ appEl.addEventListener('click', event => {
 });
 
 document.addEventListener('keydown', event => {
+  if (!state.showPrintModal && !state.showJsonModal && (event.ctrlKey || event.metaKey)) {
+    const tag = (document.activeElement as HTMLElement | null)?.tagName;
+    if (tag !== 'INPUT' && tag !== 'TEXTAREA' && tag !== 'SELECT') {
+      const key = event.key.toLowerCase();
+      if (key === 'z' && event.shiftKey) {
+        event.preventDefault();
+        state = redoState(state);
+        renderFull();
+        return;
+      }
+      if (key === 'z') {
+        event.preventDefault();
+        state = undoState(state);
+        renderFull();
+        return;
+      }
+      if (key === 'y') {
+        event.preventDefault();
+        state = redoState(state);
+        renderFull();
+        return;
+      }
+    }
+  }
   if (!state.showPrintModal && !state.showJsonModal) return;
   if (event.key === 'Escape') {
     closeActiveModal();

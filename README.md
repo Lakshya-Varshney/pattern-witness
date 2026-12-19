@@ -8,7 +8,7 @@ It runs completely locally in the browser with no account, backend, external CDN
 
 ## Toolchain & Commands
 
-Tested with **Node.js v22.14.0** and **npm 11.19.0** (`package.json` engines: `^20.19.0 || >=22.12.0`). Zero runtime dependencies; dev tooling uses TypeScript `~5.9.3`, Vite `^7.3.8`, and Vitest `^3.2.7`.
+Tested with **Node.js v22.14.0** and **npm 11.19.0** (`package.json` engines: `^20.19.0 || >=22.12.0`). Zero runtime dependencies; dev tooling uses TypeScript `~5.9.3`, Vite `^7.3.8`, Vitest `^3.2.7`, `esbuild` `0.28.2`, and `@types/node` `^22`.
 
 ```bash
 # Install dependencies
@@ -159,4 +159,4 @@ tests/
 
 ## AI Assistance Disclosure
 
-Built using AI coding assistance (**Antigravity** / **Gemini Helium (High / XHigh)**) during the Code Olympics Winter 2026 build window. AI assistance was used to implement `src/core/repair.ts`, `src/core/io.ts`, `src/core/examples.ts`, the browser UI and pure state controller (`vite.config.ts`, `index.html`, `src/styles.css`, `src/ui/*`, `src/main.ts`), `examples/*.json`, `scripts/check.mjs`, `scripts/mutation-check.mjs`, `.github/workflows/ci.yml`, the test suite (`tests/*`), this `README.md`, and automated browser/mutation/fuzz verification scripts (including multi-round adversarial review subagents that surfaced and verified fixes for `fail → worse fail`, `100 × 200` performance, `print.ts`, Unicode formatting, JSON nesting safety, `main.ts` state sync, and modal focus trapping). The project blueprint and research notes (`pattern-witness-structure.md`, `pattern-witness-research.md`) and initial core scaffolding (`src/core/model.ts`, `parse.ts`, `trace.ts`, `check.ts`, `package.json`, `tsconfig.json`) were present in the repository at the start of the session; a TypeScript narrowing fix was applied to `src/core/check.ts` and strict ASCII whitespace parsing plus Unicode property formatting were applied to `src/core/parse.ts`. All reported test counts, timings, mutation results, and browser checks were executed directly against the code in this repository.
+Built during the Code Olympics Winter 2026 build window with AI coding assistance (**Antigravity** / **Gemini Helium**), covering the repair engine, JSON/CLI tooling, browser UI, state controller, tests, CI workflows, README, and adversarial review/fuzz passes. Initial planning notes (`pattern-witness-structure.md`, `pattern-witness-research.md`) and core scaffolding (`model.ts`, `parse.ts`, `trace.ts`, `check.ts`) existed at session kickoff; all reported checks and builds were executed directly against this repository.

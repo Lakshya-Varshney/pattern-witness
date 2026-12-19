@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { checkPattern } from '../src/core/check';
-import { MAX_PATTERN_JSON_CHARS, formatPlainReport, parsePatternJson, serializePatternJson } from '../src/core/io';
+import { MAX_PATTERN_JSON_CHARS, decodePatternHash, encodePatternHash, formatPlainReport, parsePatternJson, serializePatternJson } from '../src/core/io';
 import { EXAMPLES } from '../src/core/examples';
 import {
   addRowState,
@@ -12,12 +12,14 @@ import {
   importPatternState,
   loadExampleState,
   moveRowState,
+  redoState,
   removeRowState,
   resetExampleState,
   selectStitchState,
   setFoundationField,
   setRowField,
   startNewSwatchState,
+  undoState,
 } from '../src/ui/state';
 
 describe('pure UI state controller', () => {
@@ -159,6 +161,38 @@ describe('pure UI state controller', () => {
     const nbspText = formatPlainReport(nbspMarker, checkPattern(nbspMarker), null);
     expect(nbspText).toContain('Marker: U+00A0');
     expect(nbspText).not.toContain('Marker: none');
+  });
+
+  it('supports undo/redo history and shareable URL-hash round-trip safely', () => {
+    let s = loadExampleState(createInitialState(), 'eight-stitch-safe-repair');
+    const origText = s.pattern.rows[0].text;
+    s = applyRepairState(s);
+    expect(s.pattern.rows[0].text).toBe('2sc inc 2sc inc 2sc');
+    expect(s.past.length).toBeGreaterThanOrEqual(1);
+
+    s = undoState(s);
+    expect(s.pattern.rows[0].text).toBe(origText);
+    expect(s.future.length).toBe(1);
+
+    s = redoState(s);
+    expect(s.pattern.rows[0].text).toBe('2sc inc 2sc inc 2sc');
+
+    // Editing after undo clears redo stack.
+    s = undoState(s);
+    s = setRowField(s, 0, 'expected', '12');
+    expect(s.future).toHaveLength(0);
+
+    // URL hash encoding/decoding round-trips UTF-8 safely and rejects bad hashes.
+    const encoded = encodePatternHash(EXAMPLES[0].pattern);
+    expect(encoded.startsWith('#pattern=')).toBe(true);
+    const decoded = decodePatternHash(encoded);
+    expect(decoded && 'pattern' in decoded).toBe(true);
+    if (decoded && 'pattern' in decoded) {
+      expect(decoded.pattern).toEqual(EXAMPLES[0].pattern);
+    }
+    expect(decodePatternHash('#other=1')).toBeNull();
+    expect(decodePatternHash('#pattern=!!!bad!!!')).toEqual({ error: 'Shared link contains invalid base64url characters.' });
+    expect(decodePatternHash(`#pattern=${'A'.repeat(70_000)}`)).toEqual({ error: 'Shared link payload exceeds the maximum allowed URL length.' });
   });
 
   it('validates every JSON sample file in examples/ through parsePatternJson and checkPattern', () => {
