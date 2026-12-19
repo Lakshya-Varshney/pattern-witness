@@ -75,16 +75,26 @@ npm run preview
 
 All results below were measured locally against this repository:
 
-- **Single-command test suite (`npm test`):** **3 test files, 29 passed (29)** in ~1.2 s (`tests/checker.test.ts`: 22, `tests/workflow.test.ts`: 5, `tests/properties.test.ts`: 2).
+- **Single-command test suite (`npm test`):** **3 test files, 40 passed (40)** in ~1.2 s (`tests/checker.test.ts`: 29, `tests/workflow.test.ts`: 7, `tests/properties.test.ts`: 4).
 - **Exhaustive small-row comparison:** `tests/properties.test.ts` enumerates every legal one-row sequence of `sc`/`inc`/`dec` for widths **1–6** (`2 + 5 + 12 + 29 + 70 + 169 = 287` sequences), across both directions (`ltr`, `rtl`) and every interior gap plus no marker — **3,056 total checks** matching `tests/reference.ts` on output width, carried gap, marker loss, physical input positions, mirror verdict, and exact-edge verdict.
-- **Deliberate bug-injection checks (one at a time, restored after each run):**
+- **Scale & responsiveness check:** `suggestRepair` evaluates local `O(W)` mirror / `O(1)` exact-edge validity before running full downstream replay. Combined `198 → 200` and `150 → 200` (`50 inc 100sc`) 100-row edge-only repair searches completed in **41 ms** total in `tests/properties.test.ts` (down from **5.8 s** to **>55 s** before local pre-filtering).
+- **Deliberate bug-injection checks (run during the initial build pass, one at a time, restored after each):**
   | Injected defect | Result | Example failing test(s) |
   |---|---|---|
   | Omit turn reversal (`src/core/trace.ts`) | **Caught** (3/3 test files failed) | `traces off-center marker across turn (width 7, gap 4)`, `tracks physical stitch positions accurately on right-to-left row` |
   | Shift mirror distance by 1 (`src/core/check.ts`) | **Caught** (3/3 test files failed) | `fails mirror shaping on unmatched decrease even without expected count`, `generates no candidate when local mirror and edge rules conflict` |
   | Check counts alone, ignore mirror mismatches (`src/core/check.ts`) | **Caught** (3/3 test files failed) | `passes symmetric 3 & 6 and fails shifted 3 & 7 with same output count 10`, `blocks locally valid edit that breaks the next row mirror check` |
   | Retain gap after decrease crosses it (`src/core/trace.ts`) | **Caught** (2/3 test files failed) | `blocks repair that causes downstream marker loss across three rows`, `requires replacement marker after decrease consumes gap and resumes checking after`, exhaustive equivalence test |
-- **Real browser verification (headless Chrome via Playwright against `dist/`):** verified initial 2 & 7 pass, live rule switch to exact-edge fail, manual edit to 3 & 7 with linked finding/cell/token highlight, explicit apply of safe repair, 3-row blocked downstream marker loss (`8 → 7`, Row 2 & Row 3 `unavailable`, Apply disabled), conflicting local rules, `dc` and `201sc` rejections, and printable sampler modal — **0 console errors, 0 page errors**.
+- **Adversarial review & fuzzing (fixed and locked with regression tests):** two independent subagent audits (a Precision-track rubric review and a 5,000-case randomized multi-row fuzz audit) caught and helped fix:
+  - Downstream `fail → worse fail` repairs gaining new failure findings on an already-failing row (now blocked in `src/core/repair.ts` and surfaced in `src/ui/results.ts`).
+  - `O(R · W³)` synchronous replay slowdown at `100 × 200` bounds (now filtered locally before full replay).
+  - Contradictory repair conflict message when an `expected` count mismatch fails and plural heading on a single partial move.
+  - `parseRow` / `boundedInteger` silently stripping Unicode BOM/NBSP (now strictly ASCII whitespace with `U+XXXX` formatting for invisible/control characters).
+  - `print.ts` omitting row 2+ `stopped` errors, per-row `replacement` markers, missing-marker warnings, and matched row ranges on blocked comparisons.
+  - `main.ts` / `styles.css` state-sync and UX issues (`Custom edit` dropdown option, `Reset example` remembering the last loaded preset, `repairRowIndex` & `.active-row` sync, `Escape` closing the print modal, `New swatch` starter action, and 390px mobile overflow).
+- **Real browser verification (headless Chrome via Playwright against `dist/`):** verified initial 2 & 7 pass, live rule switch to exact-edge fail, manual edit to 3 & 7 with linked finding/cell/token highlight, explicit apply of safe repair, 3-row blocked downstream marker loss (`8 → 7`, Row 2 & Row 3 `unavailable`, Apply disabled), conflicting local rules, `dc` and `201sc` rejections, printable sampler modal, `@media print` card isolation, `Escape` modal close, and zero horizontal overflow at `390px` — **0 console errors, 0 page errors**.
+
+*Note: the mutation-check and Playwright scripts were run outside the repository during development and are not committed here; `npm test` reproduces the full 40-test suite directly.*
 
 ## Covered & Unsupported Cases
 
@@ -105,6 +115,15 @@ All results below were measured locally against this repository:
 - Multiple simultaneous markers or exact-edge decrease rules
 - Multi-stitch repairs (e.g., moving two increases or adding/removing a decrease)
 - Whole-pattern correctness claims: verdicts apply strictly to the declared rule(s) on the entered excerpt
+
+### Prior Art & Related Tools
+- **[StitchCheck](https://stitchcheck.app/)** — stitch counts and shape previews.
+- **[NodeStitch](https://nodestitch.app/blog/posts/pattern-review-check-your-pattern-for-errors)** — consumption, count, repeat, and numbering checks with accepted fixes.
+- **[CrochetPARADE](https://github.com/stassev/CrochetPARADE/blob/main/Manual.md)** — stitch-level references and connected diagrams.
+- **[Seitz et al. (2021)](https://www.hpi.uni-potsdam.de/hirschfeld/publications/media/SeitzLinckeReinHirschfeld_2021_LanguageAndToolSupportFor3DCrochetPatternsVirtualCrochetWithAGraphStructure_HPI137.pdf)** — graph-based crochet pattern verification research.
+- **[Craft Yarn Council chart symbols](https://media.craftyarncouncil.com/standards/crochet-chart-symbols)** — standard chart symbol guidance (motivating the explicit key and plain US wording on sampler cards).
+
+Pattern Witness focuses narrowly on applying **two independent, author-declared placement rules** (mirror shaping around a carried marker and exact-edge widening) to an unchanged, count-correct excerpt and **replaying proposed single-increase edits across turns** before allowing Apply.
 
 ### Provenance & Claim Limits
 - Most built-in presets are labeled **Constructed example**. Two presets are labeled **Published control (adapted)**: the 3-stitch exact-edge control adapted from Modern Grace Design's *Easy Crochet Triangle* row 4, and the 8-stitch mirrored-decreases control adapted from Sandi Marshall's triangle row 2.
@@ -141,4 +160,4 @@ tests/
 
 ## AI Assistance Disclosure
 
-Built using AI coding assistance (**Antigravity** / **Gemini Helium (High)**) during the Code Olympics Winter 2026 build window. AI assistance was used to implement `src/core/repair.ts`, `src/core/examples.ts`, the browser UI (`index.html`, `src/styles.css`, `src/ui/*`, `src/main.ts`), the test suite (`tests/*`), this `README.md`, and automated browser/mutation verification scripts. The project blueprint and research notes (`pattern-witness-structure.md`, `pattern-witness-research.md`) and initial core scaffolding (`src/core/model.ts`, `parse.ts`, `trace.ts`, `check.ts`, `package.json`, `tsconfig.json`) were present in the repository at the start of the session; a TypeScript narrowing fix was applied to `src/core/check.ts`. All reported test counts, mutation results, and browser checks were executed directly against the code in this repository.
+Built using AI coding assistance (**Antigravity** / **Gemini Helium (High)**) during the Code Olympics Winter 2026 build window. AI assistance was used to implement `src/core/repair.ts`, `src/core/examples.ts`, the browser UI (`index.html`, `src/styles.css`, `src/ui/*`, `src/main.ts`), the test suite (`tests/*`), this `README.md`, and automated browser/mutation/fuzz verification scripts (including two adversarial review subagents that caught the `fail → worse fail`, `100 × 200` performance, `print.ts`, BOM parsing, and `main.ts` state-sync issues fixed in this repo). The project blueprint and research notes (`pattern-witness-structure.md`, `pattern-witness-research.md`) and initial core scaffolding (`src/core/model.ts`, `parse.ts`, `trace.ts`, `check.ts`, `package.json`, `tsconfig.json`) were present in the repository at the start of the session; a TypeScript narrowing fix was applied to `src/core/check.ts` and strict ASCII whitespace parsing was applied to `src/core/parse.ts`. All reported test counts, timings, and browser checks were executed directly against the code in this repository.

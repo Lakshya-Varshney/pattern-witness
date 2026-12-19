@@ -33,6 +33,7 @@ function firstFailingIndex(report: Report): number {
     r.checks.count.verdict === 'fail'
     || r.checks.mirror.verdict === 'fail'
     || r.checks.edge.verdict === 'fail'
+    || r.checks.mirror.verdict === 'unavailable'
     || Boolean(r.trace.lostBy),
   );
   return idx === -1 ? report.rows.length - 1 : idx;
@@ -48,20 +49,31 @@ function renderCard(
 ): string {
   const markerText = pattern.marker.trim() ? `after stitch ${esc(pattern.marker.trim())}` : 'none';
   const listItems = report.rows.slice(0, throughIndex + 1).map(row => {
+    const input = pattern.rows[row.number - 1];
+    const replaceNote = input?.replacement.trim()
+      ? `Place replacement marker after stitch ${esc(input.replacement.trim())} before working. `
+      : '';
     const gapText = row.trace.lostBy
       ? 'marker consumed by decrease'
       : row.trace.outputGap === null
         ? 'no marker'
         : `marker after stitch ${row.trace.outputGap}`;
+    const mirrorWarn = row.checks.mirror.verdict === 'unavailable'
+      ? ` Mirror check unavailable (${esc(row.checks.mirror.message)})`
+      : '';
     return `
       <li>
         <strong>Row ${row.number} (${dirWords(row.trace.direction)}):</strong>
-        <code>${esc(pattern.rows[row.number - 1].text)}</code>
+        ${replaceNote}<code>${esc(input?.text ?? '')}</code>
         — ${esc(expandPlainUs(row))}
-        (${row.trace.outputWidth} sts out; ${gapText}).
+        (${row.trace.outputWidth} sts out; ${gapText}).${mirrorWarn}
       </li>
     `;
   }).join('');
+
+  const stoppedNotice = report.stopped
+    ? `<p style="margin-top:10px; color:#8f1d1d;"><strong>Tracing stopped at Row ${report.stopped.row}:</strong> ${esc(report.stopped.message)}${report.stopped.source ? ` (token <code>${esc(report.stopped.source.token)}</code>)` : ''}</p>`
+    : '';
 
   return `
     <section class="sampler-card">
@@ -71,6 +83,7 @@ function renderCard(
       <p><em>Convention: Turning chains are uncounted in this notation.</em></p>
       <p><em>US terms: sc = ${PLAIN_US.sc}; inc = ${PLAIN_US.inc}; dec = ${PLAIN_US.dec}.</em></p>
       <ol>${listItems}</ol>
+      ${stoppedNotice}
       ${note ? `<p style="margin-top:10px"><strong>Note:</strong> ${esc(note)}</p>` : ''}
     </section>
   `;
@@ -82,10 +95,16 @@ export function renderPrintCardsHtml(
   repair: RepairResult | null,
 ): string {
   if (!report.rows.length) {
-    return `<section class="sampler-card"><h3>Sampler card unavailable</h3><p>Fix the input error before printing instructions.</p></section>`;
+    const reason = report.stopped ? ` ${esc(report.stopped.message)}` : '';
+    return `<section class="sampler-card"><h3>Sampler card unavailable</h3><p>Fix the input error before printing instructions.${reason}</p></section>`;
   }
 
-  const throughIndex = firstFailingIndex(report);
+  let throughIndex = firstFailingIndex(report);
+  if (repair?.candidate?.regressions.length) {
+    const affectedIndex = repair.candidate.regressions[0].row - 1;
+    throughIndex = Math.max(throughIndex, Math.min(affectedIndex, report.rows.length - 1));
+  }
+
   const cards: string[] = [
     renderCard(
       'Original sampler',
@@ -97,17 +116,17 @@ export function renderPrintCardsHtml(
   ];
 
   if (repair?.candidate) {
-    const afterThrough = Math.max(throughIndex, (repair.candidate.regressions[0]?.row ?? throughIndex + 1) - 1);
     const label = repair.canApply
       ? 'Corrected sampler (verified safe in replay)'
       : 'Candidate preview (BLOCKED — do not apply)';
+    const afterThrough = Math.min(throughIndex, repair.candidate.afterReport.rows.length - 1);
     cards.push(
       renderCard(
         label,
         `Move increase from physical ${repair.candidate.move.fromPosition} to ${repair.candidate.move.toPosition}`,
         repair.candidate.proposedPattern,
         repair.candidate.afterReport,
-        Math.min(afterThrough, repair.candidate.afterReport.rows.length - 1),
+        afterThrough,
         repair.reason,
       ),
     );

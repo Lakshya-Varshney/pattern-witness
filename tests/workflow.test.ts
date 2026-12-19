@@ -100,4 +100,80 @@ describe('end-to-end judge workflow and rendered outputs', () => {
     expect(html).not.toContain('<script>');
     expect(html).toContain('&lt;script&gt;');
   });
+
+  it('shows stopped errors, replacement markers, and missing-marker warnings on print cards', () => {
+    const stoppedPattern = {
+      width: '8',
+      marker: '4',
+      direction: 'ltr' as const,
+      confirmTurning: true,
+      rows: [
+        { text: '2sc inc 2sc inc 2sc', expected: '10', replacement: '', mirror: true, edge: false, setup: 'uncounted' as const },
+        { text: '2sc dc 7sc', expected: '', replacement: '', mirror: true, edge: false, setup: 'uncounted' as const },
+      ],
+    };
+    const stoppedReport = checkPattern(stoppedPattern);
+    const stoppedCard = renderPrintCardsHtml(stoppedPattern, stoppedReport, null);
+    expect(stoppedCard).toContain('Tracing stopped at Row 2');
+    expect(stoppedCard).toContain('dc');
+
+    const replacePattern = {
+      width: '8',
+      marker: '',
+      direction: 'ltr' as const,
+      confirmTurning: true,
+      rows: [
+        { text: 'inc 6sc inc', expected: '10', replacement: '', mirror: false, edge: true, setup: 'uncounted' as const },
+        { text: '2sc inc 4sc inc 2sc', expected: '12', replacement: '5', mirror: true, edge: false, setup: 'uncounted' as const },
+      ],
+    };
+    const replaceCard = renderPrintCardsHtml(replacePattern, checkPattern(replacePattern), null);
+    expect(replaceCard).toContain('Place replacement marker after stitch 5 before working.');
+
+    const noMarker = {
+      width: '6',
+      marker: '',
+      direction: 'ltr' as const,
+      confirmTurning: true,
+      rows: [{ text: 'inc 4sc inc', expected: '8', replacement: '', mirror: true, edge: false, setup: 'uncounted' as const }],
+    };
+    const noMarkerCard = renderPrintCardsHtml(noMarker, checkPattern(noMarker), null);
+    expect(noMarkerCard).toContain('Mirror check unavailable');
+
+    const lossEx = EXAMPLES.find(e => e.id === 'downstream-marker-loss')!;
+    const lossReport = checkPattern(lossEx.pattern);
+    const lossRepair = suggestRepair(lossEx.pattern, 0, 'left');
+    const lossCard = renderPrintCardsHtml(lossEx.pattern, lossReport, lossRepair);
+    expect(lossCard).toContain('Through row 2');
+  });
+
+  it('shows new downstream findings count and singular partial-move heading in repair view', () => {
+    const worseFail = {
+      width: '8',
+      marker: '7',
+      direction: 'ltr' as const,
+      confirmTurning: true,
+      rows: [
+        { text: 'inc 4sc inc 2sc', expected: '', replacement: '', mirror: false, edge: true, setup: 'uncounted' as const },
+        { text: 'inc inc 2sc inc 5sc', expected: '', replacement: '', mirror: true, edge: false, setup: 'uncounted' as const },
+      ],
+    };
+    const report = checkPattern(worseFail);
+    const repair = suggestRepair(worseFail, 0, 'left');
+    const html = renderRepairHtml(report, 0, 'left', repair);
+    expect(html).toContain('New downstream findings introduced by replay');
+    expect(html).toContain('Apply blocked');
+
+    const singlePartial = {
+      width: '8',
+      marker: '4',
+      direction: 'ltr' as const,
+      confirmTurning: true,
+      rows: [{ text: 'sc inc 3sc inc 2sc', expected: '', replacement: '', mirror: true, edge: true, setup: 'uncounted' as const }],
+    };
+    const pReport = checkPattern(singlePartial);
+    const pRepair = suggestRepair(singlePartial, 0, 'left');
+    const pHtml = renderRepairHtml(pReport, 0, 'left', pRepair);
+    expect(pHtml).toContain('Partial single-rule move (not applied):');
+  });
 });

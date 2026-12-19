@@ -158,6 +158,9 @@ export function renderRepairHtml(
       const regressionItems = c.regressions.map(reg => (
         `<li><strong>Row ${reg.row} (${reg.rule}):</strong> ${esc(reg.message)}</li>`
       ));
+      const newFindingsNote = c.newDownstreamFindings.length
+        ? `<p class="panel-note">New downstream findings introduced by replay: <strong>${c.newDownstreamFindings.length}</strong>.</p>`
+        : '';
       const unchangedNote = c.unchangedFindings.length
         ? `<p class="panel-note">Unchanged existing findings remaining visible: ${c.unchangedFindings.length}.</p>`
         : '';
@@ -176,6 +179,7 @@ export function renderRepairHtml(
         ${regressionItems.length ? `<div><strong>Downstream consequences:</strong><ul class="replay-list">${regressionItems.join('')}</ul></div>` : ''}
         ${markerItems.length ? `<div style="margin-top:8px"><strong>Marker shifts across replay:</strong><ul class="replay-list">${markerItems.join('')}</ul></div>` : ''}
         ${checkItems.length ? `<div style="margin-top:8px"><strong>Verdict changes across replay:</strong><ul class="replay-list">${checkItems.join('')}</ul></div>` : ''}
+        ${newFindingsNote}
         ${unchangedNote}
         <div style="margin-top:12px; display:flex; flex-wrap:wrap; gap:10px; align-items:center;">
           <button
@@ -192,10 +196,13 @@ export function renderRepairHtml(
         </div>
       `;
     } else if (repair.partialFixes.length) {
+      const partialHeading = repair.partialFixes.length >= 2
+        ? 'Conflicting single-rule moves (not applied):'
+        : 'Partial single-rule move (not applied):';
       const partialList = repair.partialFixes.map(pf => (
         `<li><strong>${pf.rule === 'mirror' ? 'Mirror shaping' : 'Exact-edge'} alone:</strong> move inc #${pf.fromPosition} → #${pf.toPosition} (<code>${esc(pf.proposedText)}</code>)</li>`
       )).join('');
-      detailHtml = `<div style="margin-top:8px"><strong>Conflicting single-rule moves (not applied):</strong><ul class="replay-list">${partialList}</ul></div>`;
+      detailHtml = `<div style="margin-top:8px"><strong>${partialHeading}</strong><ul class="replay-list">${partialList}</ul></div>`;
     }
 
     bodyHtml = `
@@ -209,6 +216,10 @@ export function renderRepairHtml(
       </div>
     `;
   }
+
+  const stoppedRowNote = report.stopped && report.stopped.row > 0 && report.rows.length > 0
+    ? `<p class="panel-note">Rows from row ${report.stopped.row} onward are unavailable for repair until tracing succeeds.</p>`
+    : '';
 
   return `
     <div class="panel">
@@ -225,6 +236,7 @@ export function renderRepairHtml(
           <option value="right" ${preserve === 'right' ? 'selected' : ''}>Right side</option>
         </select>
       </div>
+      ${stoppedRowNote}
       ${bodyHtml}
     </div>
   `;
