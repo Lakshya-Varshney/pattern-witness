@@ -1797,3 +1797,26 @@ input.mono {
   background: var(--selected-bg);
   border-color: var(--selected);
 }
+
+.replacement-box {
+  margin-top: 10px;
+  padding-top: 8px;
+  border-top: 1px dashed var(--border-strong);
+}
+
+.replacement-result {
+  margin-top: 8px;
+  padding: 8px 10px;
+  border: 1px solid var(--border-strong);
+  border-left: 4px solid var(--ink);
+  border-radius: 6px;
+  background: #fff;
+  font-size: 12px;
+}
+
+.replacement-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 8px;
+}

@@ -1,10 +1,16 @@
 import type { MarkerPlacementJourney } from '../core/marker-journey';
+import type { CheckedRow } from '../core/model';
 import { formatToken } from '../core/parse';
+import type { ReplacementPreview, ReplacementPreviewTarget } from '../core/replacement-preview';
 import { dirLabel, esc } from './escape';
+import { renderReplacementPreviewHtml } from './replacement-preview';
 
 export function renderMarkerJourneyHtml(
   journeys: MarkerPlacementJourney[],
   selectedId: string | null,
+  rows: CheckedRow[] = [],
+  replacementTarget: ReplacementPreviewTarget | null = null,
+  replacementPreview: ReplacementPreview | null = null,
 ): string {
   if (!journeys.length) return '';
   const selected = journeys.find(j => j.id === selectedId) ?? journeys[0];
@@ -66,6 +72,7 @@ export function renderMarkerJourneyHtml(
       </div>
       <ul class="journey-list">${stepsHtml}</ul>
       <p class="panel-note" style="margin:6px 0 0" data-journey-end>${esc(selected.endNote)}</p>
+      ${renderReplacementPreviewHtml(rows, selected, replacementTarget, replacementPreview)}
     </div>
   `;
 }

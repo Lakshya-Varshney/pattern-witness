@@ -5,6 +5,7 @@ import { isValidLineageTarget, traceStitchBack, type StitchLineage } from '../co
 import { traceMarkerJourneys, type MarkerPlacementJourney } from '../core/marker-journey';
 import { MAX_ROWS, emptyRow, type Direction, type PatternInput, type Report, type Setup, type Side, type SingleEdge } from '../core/model';
 import { suggestRepair, type RepairResult } from '../core/repair';
+import { previewMarkerReplacement, type ReplacementPreview, type ReplacementPreviewTarget } from '../core/replacement-preview';
 import type { Selection } from './diagram';
 import type { LineageTarget } from './lineage';
 import { createInitialRuleLabState, type RuleLabState } from './rule-lab';
@@ -33,6 +34,7 @@ export interface AppState {
   lineageTarget: LineageTarget | null;
   lineageNotice: string;
   selectedMarkerId: string | null;
+  replacementTarget: ReplacementPreviewTarget | null;
   ruleLab: RuleLabState;
 }
 
@@ -43,6 +45,7 @@ export interface EvaluatedState {
   comparison: BaselineComparison | null;
   lineage: StitchLineage | null;
   journeys: MarkerPlacementJourney[];
+  replacementPreview: ReplacementPreview | null;
 }
 
 function pushHistory(state: AppState): Pick<AppState, 'past' | 'future'> {
@@ -78,6 +81,7 @@ export function createInitialState(exampleId = EXAMPLES[0].id): AppState {
     lineageTarget: null,
     lineageNotice: '',
     selectedMarkerId: null,
+    replacementTarget: null,
     ruleLab: createInitialRuleLabState(),
   };
 }
@@ -109,7 +113,25 @@ export function evaluateState(state: AppState): EvaluatedState {
     ? traceStitchBack(report.rows, state.lineageTarget.row, state.lineageTarget.output)
     : null;
   const journeys = traceMarkerJourneys(state.pattern, report);
-  return { report, repair, effectiveRepairIndex, comparison, lineage, journeys };
+  const replacementPreview = state.replacementTarget
+    ? previewMarkerReplacement(state.pattern, report, state.replacementTarget)
+    : null;
+  return { report, repair, effectiveRepairIndex, comparison, lineage, journeys, replacementPreview };
+}
+
+export function previewReplacementState(state: AppState, row: number, gap: string): AppState {
+  return { ...state, replacementTarget: { row, gap } };
+}
+
+export function cancelReplacementState(state: AppState): AppState {
+  return { ...state, replacementTarget: null };
+}
+
+export function applyReplacementState(state: AppState): AppState {
+  const { replacementPreview } = evaluateState(state);
+  if (!replacementPreview || replacementPreview.status !== 'ready' || replacementPreview.stopped) return state;
+  const next = setRowField(state, replacementPreview.row - 1, 'replacement', replacementPreview.normalizedGap);
+  return { ...next, replacementTarget: null };
 }
 
 function pruneInvalidLineage(state: AppState): AppState {
@@ -162,6 +184,7 @@ export function openWitnessCaseState(state: AppState, baseline: BaselineSnapshot
     jsonError: '',
     lineageTarget: null,
     lineageNotice: '',
+    replacementTarget: null,
     activeRowIndex: 0,
     repairRowIndex: autoPickRepairRow(cloned),
     preserve: 'left',
@@ -183,6 +206,7 @@ export function undoState(state: AppState): AppState {
     future,
     selection: null,
     copyNotice: '',
+    replacementTarget: null,
     activeRowIndex: Math.min(state.activeRowIndex, Math.max(0, previous.rows.length - 1)),
     repairRowIndex: Math.min(state.repairRowIndex, Math.max(0, previous.rows.length - 1)),
   });
@@ -201,6 +225,7 @@ export function redoState(state: AppState): AppState {
     future,
     selection: null,
     copyNotice: '',
+    replacementTarget: null,
     activeRowIndex: Math.min(state.activeRowIndex, Math.max(0, next.rows.length - 1)),
     repairRowIndex: Math.min(state.repairRowIndex, Math.max(0, next.rows.length - 1)),
   });
@@ -222,6 +247,7 @@ export function loadExampleState(state: AppState, id: string): AppState {
     showWitnessModal: false,
     lineageTarget: null,
     lineageNotice: '',
+    replacementTarget: null,
     activeRowIndex: 0,
     repairRowIndex: autoPickRepairRow(pattern),
     preserve: 'left',
@@ -274,6 +300,7 @@ export function importPatternState(state: AppState, pattern: PatternInput): AppS
     showRuleLabModal: false,
     lineageTarget: null,
     lineageNotice: '',
+    replacementTarget: null,
     activeRowIndex: 0,
     repairRowIndex: autoPickRepairRow(cloned),
     preserve: 'left',

@@ -13,6 +13,8 @@ import { normalizeRuleLabState, renderRuleLabHtml } from './ui/rule-lab';
 import {
   addRowState,
   applyRepairState,
+  applyReplacementState,
+  cancelReplacementState,
   clearBaselineState,
   clearLineageState,
   createInitialState,
@@ -23,6 +25,7 @@ import {
   moveRowState,
   openWitnessCaseState,
   pinBaselineState,
+  previewReplacementState,
   redoState,
   removeRowState,
   resetExampleState,
@@ -211,7 +214,7 @@ function syncHistoryButtons(): void {
 }
 
 function renderOutputsOnly(): void {
-  const { report, repair, effectiveRepairIndex, comparison, lineage, journeys } = evaluateState(state);
+  const { report, repair, effectiveRepairIndex, comparison, lineage, journeys, replacementPreview } = evaluateState(state);
   const baselineSlot = appEl!.querySelector<HTMLDivElement>('#baseline-slot');
   const verdictSlot = appEl!.querySelector<HTMLDivElement>('#verdicts-slot');
   const diagramSlot = appEl!.querySelector<HTMLDivElement>('#diagram-slot');
@@ -231,6 +234,8 @@ function renderOutputsOnly(): void {
       state.lineageNotice,
       journeys,
       state.selectedMarkerId,
+      state.replacementTarget,
+      replacementPreview,
     );
   }
   if (repairSlot) repairSlot.innerHTML = renderRepairHtml(report, effectiveRepairIndex, state.preserve, repair);
@@ -395,6 +400,13 @@ appEl.addEventListener('change', event => {
     state = { ...state, selectedMarkerId: target.value };
     renderOutputsOnly();
     appEl!.querySelector<HTMLSelectElement>('#marker-journey-select')?.focus({ preventScroll: true });
+  } else if (field === 'replacement-row') {
+    const rowSelect = appEl!.querySelector<HTMLSelectElement>('#replacement-row-select');
+    const gapInput = appEl!.querySelector<HTMLInputElement>('#replacement-gap-input');
+    const width = Number(rowSelect?.selectedOptions[0]?.dataset.inputWidth ?? 0);
+    if (gapInput && width) {
+      gapInput.placeholder = width < 2 ? 'none' : `1–${width - 1}`;
+    }
   } else if (field === 'lab-width' || field === 'lab-gap' || field === 'lab-direction') {
     const nextLab = normalizeRuleLabState({
       ...state.ruleLab,
@@ -506,11 +518,25 @@ function runLineageTrace(): void {
   outputInput.focus({ preventScroll: true });
 }
 
+function runReplacementPreview(): void {
+  const rowSelect = appEl!.querySelector<HTMLSelectElement>('#replacement-row-select');
+  const gapInput = appEl!.querySelector<HTMLInputElement>('#replacement-gap-input');
+  if (!rowSelect || !gapInput) return;
+  state = previewReplacementState(state, Number(rowSelect.value), gapInput.value);
+  renderOutputsOnly();
+  const focusTarget = appEl!.querySelector<HTMLButtonElement>('[data-action="apply-replacement"]:not(:disabled)')
+    ?? appEl!.querySelector<HTMLInputElement>('#replacement-gap-input');
+  focusTarget?.focus({ preventScroll: true });
+}
+
 appEl.addEventListener('keydown', event => {
   const target = event.target as HTMLElement;
   if (event.key === 'Enter' && target.id === 'lineage-output-input') {
     event.preventDefault();
     runLineageTrace();
+  } else if (event.key === 'Enter' && target.id === 'replacement-gap-input') {
+    event.preventDefault();
+    runReplacementPreview();
   }
 });
 
@@ -593,6 +619,16 @@ appEl.addEventListener('click', event => {
     state = clearLineageState(state);
     renderOutputsOnly();
     appEl!.querySelector<HTMLInputElement>('#lineage-output-input')?.focus({ preventScroll: true });
+  } else if (action === 'preview-replacement') {
+    runReplacementPreview();
+  } else if (action === 'cancel-replacement') {
+    state = cancelReplacementState(state);
+    renderOutputsOnly();
+    appEl!.querySelector<HTMLInputElement>('#replacement-gap-input')?.focus({ preventScroll: true });
+  } else if (action === 'apply-replacement') {
+    state = applyReplacementState(state);
+    renderFull();
+    appEl!.querySelector<HTMLSelectElement>('#marker-journey-select')?.focus({ preventScroll: true });
   } else if (action === 'apply-repair') {
     state = applyRepairState(state);
     renderFull();

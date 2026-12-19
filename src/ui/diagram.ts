@@ -2,6 +2,7 @@ import type { StitchLineage } from '../core/lineage';
 import type { MarkerPlacementJourney } from '../core/marker-journey';
 import type { CheckedRow, PatternInput, Stitch } from '../core/model';
 import type { RepairResult } from '../core/repair';
+import type { ReplacementPreview, ReplacementPreviewTarget } from '../core/replacement-preview';
 import { dirLabel, esc } from './escape';
 import { renderLineageHtml, type LineageTarget } from './lineage';
 import { renderMarkerJourneyHtml } from './marker-journey';
@@ -67,6 +68,8 @@ export function renderDiagramHtml(
   lineageNotice = '',
   journeys: MarkerPlacementJourney[] = [],
   selectedMarkerId: string | null = null,
+  replacementTarget: ReplacementPreviewTarget | null = null,
+  replacementPreview: ReplacementPreview | null = null,
 ): string {
   if (!rows.length) {
     return `
@@ -229,7 +232,7 @@ export function renderDiagramHtml(
         <span><span class="key-sym">∧</span> dec (2→1)</span>
         <span><span class="key-marker"></span> marker gap</span>
       </div>
-      ${renderMarkerJourneyHtml(journeys, selectedMarkerId)}
+      ${renderMarkerJourneyHtml(journeys, selectedMarkerId, rows, replacementTarget, replacementPreview)}
       ${renderLineageHtml(rows, lineageTarget, lineage, lineageNotice)}
       ${rowsHtml}
     </div>
