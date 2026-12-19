@@ -1,0 +1,16 @@
+{
+  "width": "8",
+  "marker": "3",
+  "direction": "ltr",
+  "confirmTurning": true,
+  "rows": [
+    {
+      "text": "inc 5sc inc sc",
+      "expected": "10",
+      "replacement": "",
+      "mirror": true,
+      "edge": true,
+      "setup": "uncounted"
+    }
+  ]
+}

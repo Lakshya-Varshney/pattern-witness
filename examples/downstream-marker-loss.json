@@ -1,0 +1,32 @@
+{
+  "width": "8",
+  "marker": "6",
+  "direction": "ltr",
+  "confirmTurning": true,
+  "rows": [
+    {
+      "text": "inc 3sc inc 3sc",
+      "expected": "10",
+      "replacement": "",
+      "mirror": false,
+      "edge": true,
+      "setup": "uncounted"
+    },
+    {
+      "text": "2sc dec 6sc",
+      "expected": "9",
+      "replacement": "",
+      "mirror": true,
+      "edge": false,
+      "setup": "uncounted"
+    },
+    {
+      "text": "5sc inc 2sc inc",
+      "expected": "11",
+      "replacement": "",
+      "mirror": true,
+      "edge": false,
+      "setup": "uncounted"
+    }
+  ]
+}

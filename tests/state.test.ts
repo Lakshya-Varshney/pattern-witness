@@ -1,0 +1,149 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import { describe, expect, it } from 'vitest';
+import { checkPattern } from '../src/core/check';
+import { MAX_PATTERN_JSON_BYTES, formatPlainReport, parsePatternJson, serializePatternJson } from '../src/core/io';
+import { EXAMPLES } from '../src/core/examples';
+import {
+  addRowState,
+  applyRepairState,
+  createInitialState,
+  evaluateState,
+  importPatternState,
+  loadExampleState,
+  moveRowState,
+  removeRowState,
+  resetExampleState,
+  selectStitchState,
+  setFoundationField,
+  setRowField,
+  startNewSwatchState,
+} from '../src/ui/state';
+
+describe('pure UI state controller', () => {
+  it('starts on 2 & 7 example, flips verdict on rule switch, and resets to last loaded preset', () => {
+    let s = createInitialState();
+    expect(s.exampleId).toBe('judge-switch-2-7');
+    expect(evaluateState(s).report.rows[0].checks.mirror.verdict).toBe('pass');
+
+    s = setRowField(s, 0, 'mirror', false);
+    s = setRowField(s, 0, 'edge', true);
+    expect(s.exampleId).toBe('');
+    const edgeEval = evaluateState(s);
+    expect(edgeEval.report.rows[0].checks.count.verdict).toBe('pass');
+    expect(edgeEval.report.rows[0].checks.edge.verdict).toBe('fail');
+    expect(edgeEval.repair?.status).toBe('none');
+
+    // Switch to another preset, edit it, and confirm reset restores that preset instead of initial.
+    s = loadExampleState(s, 'downstream-marker-loss');
+    expect(s.lastLoadedExampleId).toBe('downstream-marker-loss');
+    s = setRowField(s, 1, 'text', '10sc');
+    expect(s.exampleId).toBe('');
+    s = resetExampleState(s);
+    expect(s.exampleId).toBe('downstream-marker-loss');
+    expect(s.pattern.rows[1].text).toBe('2sc dec 6sc');
+  });
+
+  it('tracks activeRowIndex and repairRowIndex across add, reorder, remove, select, and transient errors', () => {
+    let s = startNewSwatchState(createInitialState());
+    expect(s.pattern.confirmTurning).toBe(false);
+    expect(evaluateState(s).report.stopped?.code).toBe('turning');
+
+    s = setFoundationField(s, 'confirmTurning', true);
+    s = setRowField(s, 0, 'text', '6sc');
+    s = addRowState(s);
+    s = setRowField(s, 1, 'text', '6sc');
+    s = addRowState(s);
+    s = setRowField(s, 2, 'text', '6sc');
+    expect(s.repairRowIndex).toBe(2);
+
+    // Transient invalid width clamps effectiveRepairIndex without overwriting repairRowIndex.
+    s = setFoundationField(s, 'width', '');
+    expect(evaluateState(s).effectiveRepairIndex).toBe(0);
+    expect(s.repairRowIndex).toBe(2);
+    s = setFoundationField(s, 'width', '6');
+    expect(evaluateState(s).effectiveRepairIndex).toBe(2);
+
+    s = moveRowState(s, 2, -1);
+    expect(s.repairRowIndex).toBe(1);
+    s = moveRowState(s, 1, 1);
+    expect(s.repairRowIndex).toBe(2);
+    s = removeRowState(s, 0);
+    expect(s.repairRowIndex).toBe(1);
+
+    s = selectStitchState(s, { row: 1, positions: [2], instruction: 2, source: 'diagram' });
+    expect(s.activeRowIndex).toBe(0);
+    expect(s.repairRowIndex).toBe(0);
+
+    // Foundation edits clear stale stitch selection.
+    s = setFoundationField(s, 'marker', '2');
+    expect(s.selection).toBeNull();
+  });
+
+  it('applies repair only when safe and refuses blocked repairs', () => {
+    let safe = loadExampleState(createInitialState(), 'eight-stitch-safe-repair');
+    safe = applyRepairState(safe);
+    expect(safe.pattern.rows[0].text).toBe('2sc inc 2sc inc 2sc');
+    expect(evaluateState(safe).report.rows[0].checks.mirror.verdict).toBe('pass');
+
+    let blocked = loadExampleState(createInitialState(), 'downstream-marker-loss');
+    const beforeText = blocked.pattern.rows[0].text;
+    blocked = applyRepairState(blocked);
+    expect(blocked.pattern.rows[0].text).toBe(beforeText);
+  });
+
+  it('imports valid JSON patterns cleanly and rejects malformed or hostile JSON', () => {
+    const sample = EXAMPLES.find(e => e.id === 'off-center-turn')!.pattern;
+    const raw = serializePatternJson(sample);
+    const ok = parsePatternJson(raw);
+    expect('pattern' in ok).toBe(true);
+    if ('pattern' in ok) {
+      const imported = importPatternState(createInitialState(), ok.pattern);
+      expect(imported.pattern.rows).toHaveLength(2);
+      expect(evaluateState(imported).report.rows[1].checks.mirror.verdict).toBe('pass');
+    }
+
+    expect('error' in parsePatternJson('')).toBe(true);
+    expect('error' in parsePatternJson('{bad')).toBe(true);
+    expect('error' in parsePatternJson('[]')).toBe(true);
+    expect('error' in parsePatternJson('{"__proto__":{"polluted":true}}')).toBe(true);
+    expect('error' in parsePatternJson('{"width":"4","direction":"up","confirmTurning":true,"rows":[]}')).toBe(true);
+    expect('error' in parsePatternJson('{"width":"4","direction":"ltr","confirmTurning":"yes","rows":[]}')).toBe(true);
+    expect('error' in parsePatternJson('{"width":"4","direction":"ltr","confirmTurning":true,"rows":[{"text":"4sc","setup":"bogus"}]}')).toBe(true);
+    expect('error' in parsePatternJson('a'.repeat(MAX_PATTERN_JSON_BYTES + 1))).toBe(true);
+
+    const tooMany = {
+      width: '4',
+      marker: '',
+      direction: 'ltr',
+      confirmTurning: true,
+      rows: Array.from({ length: 101 }, () => ({ text: '4sc' })),
+    };
+    expect('error' in parsePatternJson(JSON.stringify(tooMany))).toBe(true);
+  });
+
+  it('formats plain-text verdict reports with explicit claim scope', () => {
+    const state = loadExampleState(createInitialState(), 'downstream-marker-loss');
+    const ev = evaluateState(state);
+    const text = formatPlainReport(state.pattern, ev.report, ev.repair);
+    expect(text).toContain('Pattern Witness Report');
+    expect(text).toContain('Repair (row 1, preserve left): [blocked]');
+    expect(text).toContain('Scope: Verdicts apply strictly to the declared rule(s)');
+  });
+
+  it('validates every JSON sample file in examples/ through parsePatternJson and checkPattern', () => {
+    const dir = path.resolve(process.cwd(), 'examples');
+    const files = fs.readdirSync(dir).filter(name => name.endsWith('.json'));
+    expect(files.length).toBeGreaterThanOrEqual(5);
+
+    for (const file of files) {
+      const raw = fs.readFileSync(path.join(dir, file), 'utf8');
+      const parsed = parsePatternJson(raw);
+      expect('pattern' in parsed, `Failed to parse examples/${file}`).toBe(true);
+      if ('pattern' in parsed) {
+        const report = checkPattern(parsed.pattern);
+        expect(report.stopped, `Unexpected stop in examples/${file}`).toBeUndefined();
+      }
+    }
+  });
+});

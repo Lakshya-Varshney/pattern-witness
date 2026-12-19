@@ -1,0 +1,155 @@
+import { MAX_ROWS, emptyRow, type Direction, type PatternInput, type Setup, type Side } from '../core/model';
+
+export const MAX_PATTERN_JSON_BYTES = 262_144;
+
+const VALID_SETUP: ReadonlySet<string> = new Set(['none', 'uncounted', 'counted', 'unknown']);
+const FORBIDDEN_KEYS: ReadonlySet<string> = new Set(['__proto__', 'constructor', 'prototype']);
+
+export type ImportResult = { pattern: PatternInput } | { error: string };
+
+function isPlainRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function asStringField(obj: Record<string, unknown>, key: string, fallback?: string): string | null {
+  if (!(key in obj)) return fallback ?? null;
+  const val = obj[key];
+  if (typeof val === 'string') return val;
+  if (typeof val === 'number' && Number.isFinite(val)) return String(val);
+  return null;
+}
+
+function hasForbiddenOwnKey(value: unknown): boolean {
+  if (Array.isArray(value)) return value.some(hasForbiddenOwnKey);
+  if (!isPlainRecord(value)) return false;
+  for (const key of Object.keys(value)) {
+    if (FORBIDDEN_KEYS.has(key)) return true;
+    if (hasForbiddenOwnKey(value[key])) return true;
+  }
+  return false;
+}
+
+/**
+ * Parses and strictly validates an imported JSON pattern without throwing or mutating prototypes.
+ */
+export function parsePatternJson(raw: string): ImportResult {
+  if (raw.length > MAX_PATTERN_JSON_BYTES) {
+    return { error: `JSON input exceeds the ${MAX_PATTERN_JSON_BYTES.toLocaleString('en-US')}-character limit.` };
+  }
+  if (!raw.trim()) {
+    return { error: 'Paste or choose a JSON pattern first.' };
+  }
+
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(raw);
+  } catch (err) {
+    return { error: `Invalid JSON: ${err instanceof Error ? err.message : 'syntax error'}.` };
+  }
+
+  if (hasForbiddenOwnKey(parsed)) {
+    return { error: 'Rejected JSON containing forbidden object keys.' };
+  }
+  if (!isPlainRecord(parsed)) {
+    return { error: 'Pattern JSON must be an object with width, direction, confirmTurning, and rows.' };
+  }
+
+  const width = asStringField(parsed, 'width');
+  if (width === null) return { error: 'Field "width" must be a string or finite number.' };
+
+  const marker = asStringField(parsed, 'marker', '');
+  if (marker === null) return { error: 'Field "marker" must be a string or finite number.' };
+
+  const direction = parsed.direction;
+  if (direction !== 'ltr' && direction !== 'rtl') {
+    return { error: 'Field "direction" must be "ltr" or "rtl".' };
+  }
+
+  if (typeof parsed.confirmTurning !== 'boolean') {
+    return { error: 'Field "confirmTurning" must be a boolean.' };
+  }
+
+  if (!Array.isArray(parsed.rows)) {
+    return { error: 'Field "rows" must be an array.' };
+  }
+  if (parsed.rows.length > MAX_ROWS) {
+    return { error: `Pattern JSON has ${parsed.rows.length} rows; maximum is ${MAX_ROWS}.` };
+  }
+
+  const rows = [];
+  for (let i = 0; i < parsed.rows.length; i++) {
+    const item = parsed.rows[i];
+    if (!isPlainRecord(item)) return { error: `Row ${i + 1} must be an object.` };
+    const text = asStringField(item, 'text');
+    if (text === null) return { error: `Row ${i + 1} field "text" must be a string.` };
+    const expected = asStringField(item, 'expected', '');
+    if (expected === null) return { error: `Row ${i + 1} field "expected" must be a string or finite number.` };
+    const replacement = asStringField(item, 'replacement', '');
+    if (replacement === null) return { error: `Row ${i + 1} field "replacement" must be a string or finite number.` };
+    if (item.mirror !== undefined && typeof item.mirror !== 'boolean') {
+      return { error: `Row ${i + 1} field "mirror" must be a boolean.` };
+    }
+    if (item.edge !== undefined && typeof item.edge !== 'boolean') {
+      return { error: `Row ${i + 1} field "edge" must be a boolean.` };
+    }
+    const setupVal = item.setup ?? 'none';
+    if (typeof setupVal !== 'string' || !VALID_SETUP.has(setupVal)) {
+      return { error: `Row ${i + 1} field "setup" must be "none", "uncounted", "counted", or "unknown".` };
+    }
+    rows.push({
+      ...emptyRow(),
+      text,
+      expected,
+      replacement,
+      mirror: Boolean(item.mirror),
+      edge: Boolean(item.edge),
+      setup: setupVal as Setup,
+    });
+  }
+
+  return {
+    pattern: {
+      width,
+      marker,
+      direction: direction as Direction,
+      confirmTurning: parsed.confirmTurning,
+      rows,
+    },
+  };
+}
+
+export function serializePatternJson(pattern: PatternInput): string {
+  return JSON.stringify(pattern, null, 2);
+}
+
+export function formatPlainReport(
+  pattern: PatternInput,
+  report: import('./model').Report,
+  repair: import('./repair').RepairResult | null,
+): string {
+  const lines: string[] = [
+    'Pattern Witness Report',
+    `Foundation: ${pattern.width} stitches | Marker: ${pattern.marker.trim() || 'none'} | First direction: ${pattern.direction === 'ltr' ? 'L -> R' : 'R -> L'} | Turning chains confirmed uncounted: ${pattern.confirmTurning ? 'yes' : 'no'}`,
+  ];
+  if (report.stopped) {
+    lines.push(`STOPPED at row ${report.stopped.row}: ${report.stopped.message}`);
+  }
+  for (const row of report.rows) {
+    const dir = row.trace.direction === 'ltr' ? 'L -> R' : 'R -> L';
+    lines.push(
+      `Row ${row.number} (${dir}): "${pattern.rows[row.number - 1]?.text ?? ''}" | out=${row.trace.outputWidth} | gap=${row.trace.lostBy ? 'LOST' : (row.trace.outputGap ?? 'none')} | count=${row.checks.count.verdict} | mirror=${row.checks.mirror.verdict} | edge=${row.checks.edge.verdict}`,
+    );
+    for (const f of row.findings) {
+      lines.push(`  - [${f.rule}/${f.kind}] ${f.message}`);
+    }
+  }
+  if (repair) {
+    lines.push(`Repair (row ${repair.row}, preserve ${repair.preserve}): [${repair.status}] ${repair.reason}`);
+  }
+  lines.push('Scope: Verdicts apply strictly to the declared rule(s) on this entered excerpt with uncounted turning chains.');
+  return lines.join('\n');
+}
+
+export function isValidSide(value: string): value is Side {
+  return value === 'left' || value === 'right';
+}

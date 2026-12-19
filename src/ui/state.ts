@@ -1,0 +1,225 @@
+import { checkPattern } from '../core/check';
+import { EXAMPLES, clonePattern } from '../core/examples';
+import { MAX_ROWS, emptyRow, type Direction, type PatternInput, type Report, type Setup, type Side } from '../core/model';
+import { suggestRepair, type RepairResult } from '../core/repair';
+import type { Selection } from './diagram';
+
+export interface AppState {
+  exampleId: string;
+  lastLoadedExampleId: string;
+  pattern: PatternInput;
+  activeRowIndex: number;
+  repairRowIndex: number;
+  preserve: Side;
+  selection: Selection | null;
+  showPrintModal: boolean;
+  showJsonModal: boolean;
+  jsonError: string;
+  copyNotice: string;
+}
+
+export interface EvaluatedState {
+  report: Report;
+  repair: RepairResult | null;
+  effectiveRepairIndex: number;
+}
+
+export function createInitialState(exampleId = EXAMPLES[0].id): AppState {
+  const ex = EXAMPLES.find(e => e.id === exampleId) ?? EXAMPLES[0];
+  const state: AppState = {
+    exampleId: ex.id,
+    lastLoadedExampleId: ex.id,
+    pattern: clonePattern(ex.pattern),
+    activeRowIndex: 0,
+    repairRowIndex: 0,
+    preserve: 'left',
+    selection: null,
+    showPrintModal: false,
+    showJsonModal: false,
+    jsonError: '',
+    copyNotice: '',
+  };
+  return { ...state, repairRowIndex: autoPickRepairRow(state.pattern) };
+}
+
+export function autoPickRepairRow(pattern: PatternInput): number {
+  const report = checkPattern(pattern);
+  const failingIdx = report.rows.findIndex(r =>
+    r.checks.mirror.verdict === 'fail' || r.checks.edge.verdict === 'fail',
+  );
+  return failingIdx === -1 ? 0 : failingIdx;
+}
+
+export function evaluateState(state: AppState): EvaluatedState {
+  const report = checkPattern(state.pattern);
+  // Clamp locally so transient invalid edits never overwrite the user's selected row index.
+  const effectiveRepairIndex = report.rows.length > 0
+    ? Math.min(state.repairRowIndex, report.rows.length - 1)
+    : 0;
+  const repair = report.rows.length > 0 && report.rows[effectiveRepairIndex]
+    ? suggestRepair(state.pattern, effectiveRepairIndex, state.preserve)
+    : null;
+  return { report, repair, effectiveRepairIndex };
+}
+
+export function loadExampleState(state: AppState, id: string): AppState {
+  const ex = EXAMPLES.find(e => e.id === id);
+  if (!ex) return state;
+  const pattern = clonePattern(ex.pattern);
+  return {
+    ...state,
+    exampleId: ex.id,
+    lastLoadedExampleId: ex.id,
+    pattern,
+    activeRowIndex: 0,
+    repairRowIndex: autoPickRepairRow(pattern),
+    preserve: 'left',
+    selection: null,
+    copyNotice: '',
+  };
+}
+
+export function resetExampleState(state: AppState): AppState {
+  return loadExampleState(state, state.lastLoadedExampleId || EXAMPLES[0].id);
+}
+
+export function startNewSwatchState(state: AppState): AppState {
+  return {
+    ...state,
+    exampleId: '',
+    pattern: {
+      width: '6',
+      marker: '3',
+      direction: 'ltr',
+      confirmTurning: false,
+      rows: [{ ...emptyRow(), text: '', setup: 'uncounted' }],
+    },
+    activeRowIndex: 0,
+    repairRowIndex: 0,
+    preserve: 'left',
+    selection: null,
+    copyNotice: '',
+  };
+}
+
+export function importPatternState(state: AppState, pattern: PatternInput): AppState {
+  const cloned = clonePattern(pattern);
+  return {
+    ...state,
+    exampleId: '',
+    pattern: cloned,
+    activeRowIndex: 0,
+    repairRowIndex: autoPickRepairRow(cloned),
+    preserve: 'left',
+    selection: null,
+    showJsonModal: false,
+    jsonError: '',
+    copyNotice: '',
+  };
+}
+
+export function markCustomState(state: AppState): AppState {
+  return state.exampleId === '' ? state : { ...state, exampleId: '' };
+}
+
+export function setFoundationField(
+  state: AppState,
+  field: 'width' | 'marker' | 'direction' | 'confirmTurning',
+  value: string | boolean,
+): AppState {
+  const pattern = clonePattern(state.pattern);
+  if (field === 'width') pattern.width = String(value);
+  else if (field === 'marker') pattern.marker = String(value);
+  else if (field === 'direction') pattern.direction = value as Direction;
+  else pattern.confirmTurning = Boolean(value);
+  return { ...state, exampleId: '', pattern, selection: null, copyNotice: '' };
+}
+
+export function setRowField(
+  state: AppState,
+  index: number,
+  field: 'text' | 'expected' | 'replacement' | 'setup' | 'mirror' | 'edge',
+  value: string | boolean,
+): AppState {
+  if (!state.pattern.rows[index]) return state;
+  const pattern = clonePattern(state.pattern);
+  const row = pattern.rows[index];
+  let activeRowIndex = state.activeRowIndex;
+  let repairRowIndex = state.repairRowIndex;
+
+  if (field === 'text') {
+    row.text = String(value);
+    activeRowIndex = index;
+    repairRowIndex = index;
+  } else if (field === 'expected') {
+    row.expected = String(value);
+  } else if (field === 'replacement') {
+    row.replacement = String(value);
+  } else if (field === 'setup') {
+    row.setup = value as Setup;
+  } else if (field === 'mirror') {
+    row.mirror = Boolean(value);
+    activeRowIndex = index;
+    repairRowIndex = index;
+  } else {
+    row.edge = Boolean(value);
+    activeRowIndex = index;
+    repairRowIndex = index;
+  }
+
+  return { ...state, exampleId: '', pattern, activeRowIndex, repairRowIndex, selection: null, copyNotice: '' };
+}
+
+export function addRowState(state: AppState): AppState {
+  if (state.pattern.rows.length >= MAX_ROWS) return state;
+  const pattern = clonePattern(state.pattern);
+  pattern.rows.push({ ...emptyRow(), setup: 'uncounted' });
+  const nextIndex = pattern.rows.length - 1;
+  return { ...state, exampleId: '', pattern, activeRowIndex: nextIndex, repairRowIndex: nextIndex, copyNotice: '' };
+}
+
+export function removeRowState(state: AppState, index: number): AppState {
+  if (state.pattern.rows.length <= 1 || !state.pattern.rows[index]) return state;
+  const pattern = clonePattern(state.pattern);
+  pattern.rows.splice(index, 1);
+  const activeRowIndex = Math.max(0, Math.min(state.activeRowIndex, pattern.rows.length - 1));
+  let repairRowIndex = state.repairRowIndex;
+  if (repairRowIndex > index) repairRowIndex--;
+  else if (repairRowIndex >= pattern.rows.length) repairRowIndex = pattern.rows.length - 1;
+  return { ...state, exampleId: '', pattern, activeRowIndex, repairRowIndex, selection: null, copyNotice: '' };
+}
+
+export function moveRowState(state: AppState, index: number, delta: -1 | 1): AppState {
+  const target = index + delta;
+  if (target < 0 || target >= state.pattern.rows.length) return state;
+  const pattern = clonePattern(state.pattern);
+  const [row] = pattern.rows.splice(index, 1);
+  pattern.rows.splice(target, 0, row);
+
+  let repairRowIndex = state.repairRowIndex;
+  if (repairRowIndex === index) repairRowIndex = target;
+  else if (repairRowIndex === target) repairRowIndex = index;
+
+  return { ...state, exampleId: '', pattern, activeRowIndex: target, repairRowIndex, selection: null, copyNotice: '' };
+}
+
+export function selectStitchState(state: AppState, selection: Selection): AppState {
+  return {
+    ...state,
+    selection,
+    activeRowIndex: selection.row - 1,
+    repairRowIndex: selection.row - 1,
+  };
+}
+
+export function applyRepairState(state: AppState): AppState {
+  const { repair } = evaluateState(state);
+  if (!repair?.canApply || !repair.candidate) return state;
+  return {
+    ...state,
+    exampleId: '',
+    pattern: clonePattern(repair.candidate.proposedPattern),
+    selection: null,
+    copyNotice: '',
+  };
+}
