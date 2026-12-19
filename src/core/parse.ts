@@ -4,13 +4,13 @@ export const consumption: Record<Stitch, number> = { sc: 1, inc: 1, dec: 2 };
 export const production: Record<Stitch, number> = { sc: 1, inc: 2, dec: 1 };
 
 const ASCII_TRIM = /^[ \t\r\n]+|[ \t\r\n]+$/g;
+const INVISIBLE_OR_FORMAT = /[\p{Cc}\p{Cf}\p{Zs}\p{Zl}\p{Zp}]/u;
 
-function formatToken(token: string): string {
-  // Make invisible/format/control characters visible as U+XXXX so errors are diagnosable.
+export function formatToken(token: string): string {
+  // Make control, bidi, joiner, and non-ASCII space characters visible as U+XXXX.
   return Array.from(token).map(ch => {
-    const code = ch.codePointAt(0)!;
-    if (code < 0x20 || (code >= 0x7f && code <= 0xa0) || code === 0xad || (code >= 0x200b && code <= 0x200f) || code === 0x2028 || code === 0x2029 || code === 0xfeff) {
-      return `U+${code.toString(16).toUpperCase().padStart(4, '0')}`;
+    if (INVISIBLE_OR_FORMAT.test(ch)) {
+      return `U+${ch.codePointAt(0)!.toString(16).toUpperCase().padStart(4, '0')}`;
     }
     return ch;
   }).join('');

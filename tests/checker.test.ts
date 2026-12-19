@@ -405,6 +405,13 @@ describe('empty, malformed, oversized, and ambiguous inputs', () => {
     const zwsp = checkPattern(pattern({ width: '8', rows: [{ ...emptyRow(), text: '\u200B4sc' }] }));
     expect(zwsp.stopped?.message).toContain('U+200B');
 
+    const bidi = checkPattern(pattern({ width: '8', rows: [{ ...emptyRow(), text: '\u202E4sc\u2060' }] }));
+    expect(bidi.stopped?.message).toContain('U+202E');
+    expect(bidi.stopped?.message).toContain('U+2060');
+
+    const nnbsp = checkPattern(pattern({ width: '8', rows: [{ ...emptyRow(), text: '2sc\u202F2sc' }] }));
+    expect(nnbsp.stopped?.message).toContain('U+202F');
+
     for (const width of ['\uFEFF4', '\u00A04\u00A0', '+4']) {
       const r = checkPattern(pattern({ width, rows: [{ ...emptyRow(), text: '4sc' }] }));
       expect(r.stopped?.code).toBe('width');
@@ -456,6 +463,25 @@ describe('judge-discovered edge cases and repair regressions', () => {
     expect(res.status).toBe('none');
     expect(res.partialFixes).toHaveLength(1);
     expect(res.reason).toContain('alone');
+
+    // When the other rule already passes, report that the move breaks it.
+    const breaksMirror = suggestRepair(pattern({
+      width: '4',
+      marker: '1',
+      direction: 'rtl',
+      rows: [{ ...emptyRow(), text: 'sc sc 2inc', mirror: true, edge: true, setup: 'uncounted' }],
+    }), 0, 'left');
+    expect(breaksMirror.status).toBe('none');
+    expect(breaksMirror.reason).toContain('breaks mirror shaping (which currently passes)');
+
+    const breaksEdge = suggestRepair(pattern({
+      width: '5',
+      marker: '2',
+      direction: 'rtl',
+      rows: [{ ...emptyRow(), text: 'inc sc sc sc inc', mirror: true, edge: true, setup: 'uncounted' }],
+    }), 0, 'left');
+    expect(breaksEdge.status).toBe('none');
+    expect(breaksEdge.reason).toContain('breaks exact-edge widening (which currently passes)');
   });
 
   it('notes independent exact-edge option when mirror is unavailable after marker loss', () => {

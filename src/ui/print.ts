@@ -1,4 +1,5 @@
 import type { CheckedRow, PatternInput, Report, Stitch } from '../core/model';
+import { formatToken } from '../core/parse';
 import type { RepairResult } from '../core/repair';
 import { dirWords, esc } from './escape';
 
@@ -72,7 +73,7 @@ function renderCard(
   }).join('');
 
   const stoppedNotice = report.stopped
-    ? `<p style="margin-top:10px; color:#8f1d1d;"><strong>Tracing stopped at Row ${report.stopped.row}:</strong> ${esc(report.stopped.message)}${report.stopped.source ? ` (token <code>${esc(report.stopped.source.token)}</code>)` : ''}</p>`
+    ? `<p style="margin-top:10px; color:#8f1d1d;"><strong>Tracing stopped at Row ${report.stopped.row}:</strong> ${esc(report.stopped.message)}${report.stopped.source ? ` (token <code>${esc(formatToken(report.stopped.source.token))}</code>)` : ''}</p>`
     : '';
 
   return `

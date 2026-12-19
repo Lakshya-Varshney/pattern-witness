@@ -546,14 +546,18 @@ export function suggestRepair(pattern: PatternInput, rowIndex: number, preserve:
 
   if (targetInput.mirror && targetInput.edge && partialFixes.length === 1) {
     const only = partialFixes[0];
-    const other = only.rule === 'mirror' ? 'exact-edge widening' : 'mirror shaping';
+    const otherRule = only.rule === 'mirror' ? 'edge' : 'mirror';
+    const other = otherRule === 'mirror' ? 'mirror shaping' : 'exact-edge widening';
     const fixed = only.rule === 'mirror' ? 'mirror shaping' : 'exact-edge widening';
+    const reason = targetRow.checks[otherRule].verdict === 'pass'
+      ? `No single swap satisfies both enabled rules. Moving increase ${only.fromPosition} to ${only.toPosition} fixes ${fixed}, but breaks ${other} (which currently passes).`
+      : `No single swap satisfies both enabled rules. Moving increase ${only.fromPosition} to ${only.toPosition} fixes ${fixed} alone, but no single move satisfies ${other}.`;
     return {
       row: rowNumber,
       preserve,
       status: 'none',
       canApply: false,
-      reason: `No single swap satisfies both enabled rules. Moving increase ${only.fromPosition} to ${only.toPosition} fixes ${fixed} alone, but no single move satisfies ${other}.`,
+      reason,
       conflictingFindings,
       partialFixes,
     };

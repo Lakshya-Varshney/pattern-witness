@@ -1,4 +1,5 @@
 import type { PatternInput, Report, Side, Verdict } from '../core/model';
+import { formatToken } from '../core/parse';
 import type { RepairResult } from '../core/repair';
 import type { Selection } from './diagram';
 import { dirLabel, esc } from './escape';
@@ -19,13 +20,13 @@ export function renderVerdictsHtml(
     const locParts = [];
     if (s.row > 0) locParts.push(`Row ${s.row}`);
     else locParts.push('Foundation setup');
-    if (s.source) locParts.push(`token “${esc(s.source.token)}” at chars ${s.source.start + 1}–${s.source.end}`);
+    if (s.source) locParts.push(`token “${esc(formatToken(s.source.token))}” at chars ${s.source.start + 1}–${s.source.end}`);
     if (s.positions?.length) locParts.push(`physical stitches ${s.positions.join(', ')}`);
     stoppedHtml = `
       <div class="stopped-banner" role="alert">
         <strong>Tracing stopped — ${locParts.join(' · ')}</strong>
         ${esc(s.message)}
-        ${s.source ? ` <span class="stopped-token">${esc(s.source.token)}</span>` : ''}
+        ${s.source ? ` <span class="stopped-token">${esc(formatToken(s.source.token))}</span>` : ''}
       </div>
     `;
   }

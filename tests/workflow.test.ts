@@ -176,4 +176,25 @@ describe('end-to-end judge workflow and rendered outputs', () => {
     const pHtml = renderRepairHtml(pReport, 0, 'left', pRepair);
     expect(pHtml).toContain('Partial single-rule move (not applied):');
   });
+
+  it('formats bidi and invisible characters as U+XXXX inside stopped banners and print cards', () => {
+    const bidiPattern = {
+      width: '4',
+      marker: '2',
+      direction: 'ltr' as const,
+      confirmTurning: true,
+      rows: [
+        { text: '4sc', expected: '4', replacement: '', mirror: true, edge: false, setup: 'uncounted' as const },
+        { text: '\u202E4sc', expected: '', replacement: '', mirror: true, edge: false, setup: 'uncounted' as const },
+      ],
+    };
+    const report = checkPattern(bidiPattern);
+    const verdictHtml = renderVerdictsHtml(bidiPattern, report, null);
+    const printHtml = renderPrintCardsHtml(bidiPattern, report, null);
+
+    expect(verdictHtml).not.toContain('\u202E');
+    expect(verdictHtml).toContain('U+202E');
+    expect(printHtml).not.toContain('\u202E');
+    expect(printHtml).toContain('U+202E');
+  });
 });

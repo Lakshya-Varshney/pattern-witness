@@ -75,26 +75,29 @@ npm run preview
 
 All results below were measured locally against this repository:
 
-- **Single-command test suite (`npm test`):** **3 test files, 40 passed (40)** in ~1.2 s (`tests/checker.test.ts`: 29, `tests/workflow.test.ts`: 7, `tests/properties.test.ts`: 4).
+- **Single-command test suite (`npm test`):** **3 test files, 41 passed (41)** in ~1.2 s (`tests/checker.test.ts`: 29, `tests/workflow.test.ts`: 8, `tests/properties.test.ts`: 4).
 - **Exhaustive small-row comparison:** `tests/properties.test.ts` enumerates every legal one-row sequence of `sc`/`inc`/`dec` for widths **1–6** (`2 + 5 + 12 + 29 + 70 + 169 = 287` sequences), across both directions (`ltr`, `rtl`) and every interior gap plus no marker — **3,056 total checks** matching `tests/reference.ts` on output width, carried gap, marker loss, physical input positions, mirror verdict, and exact-edge verdict.
-- **Scale & responsiveness check:** `suggestRepair` evaluates local `O(W)` mirror / `O(1)` exact-edge validity before running full downstream replay. Combined `198 → 200` and `150 → 200` (`50 inc 100sc`) 100-row edge-only repair searches completed in **41 ms** total in `tests/properties.test.ts` (down from **5.8 s** to **>55 s** before local pre-filtering).
-- **Deliberate bug-injection checks (run during the initial build pass, one at a time, restored after each):**
+- **Scale & responsiveness check:** `suggestRepair` evaluates local `O(W)` mirror / `O(1)` exact-edge validity before running full downstream replay. Across adversarial `100`-row / `200`-stitch runs (`198→200`, `150→200` edge/mirror, `102→200` with 49 symmetric increase pairs), checks ran in **~25–102 ms** (down from **5.8 s** to **>55 s** before local pre-filtering; test gate is `< 500 ms`).
+- **Deliberate bug-injection checks (6/6 caught, run one at a time against a clean checkout clone):**
   | Injected defect | Result | Example failing test(s) |
   |---|---|---|
   | Omit turn reversal (`src/core/trace.ts`) | **Caught** (3/3 test files failed) | `traces off-center marker across turn (width 7, gap 4)`, `tracks physical stitch positions accurately on right-to-left row` |
   | Shift mirror distance by 1 (`src/core/check.ts`) | **Caught** (3/3 test files failed) | `fails mirror shaping on unmatched decrease even without expected count`, `generates no candidate when local mirror and edge rules conflict` |
   | Check counts alone, ignore mirror mismatches (`src/core/check.ts`) | **Caught** (3/3 test files failed) | `passes symmetric 3 & 6 and fails shifted 3 & 7 with same output count 10`, `blocks locally valid edit that breaks the next row mirror check` |
   | Retain gap after decrease crosses it (`src/core/trace.ts`) | **Caught** (2/3 test files failed) | `blocks repair that causes downstream marker loss across three rows`, `requires replacement marker after decrease consumes gap and resumes checking after`, exhaustive equivalence test |
-- **Adversarial review & fuzzing (fixed and locked with regression tests):** two independent subagent audits (a Precision-track rubric review and a 5,000-case randomized multi-row fuzz audit) caught and helped fix:
+  | Drop `fail → worse fail` downstream regression check (`src/core/repair.ts`) | **Caught** (3/3 test files failed) | `blocks repair when an already-failing downstream row gains new fail findings`, multi-row repair property test |
+  | Break `swapSatisfiesMirror` off-by-1 (`src/core/repair.ts`) | **Caught** (2/3 test files failed) | `generates no candidate when local mirror and edge rules conflict`, `tracks physical stitch positions accurately on right-to-left row` |
+- **Two-round adversarial review & differential fuzzing:** two independent subagent audits (a Precision-track rubric review and a randomized multi-row fuzz audit, re-run after fixes) caught and verified fixes for:
   - Downstream `fail → worse fail` repairs gaining new failure findings on an already-failing row (now blocked in `src/core/repair.ts` and surfaced in `src/ui/results.ts`).
   - `O(R · W³)` synchronous replay slowdown at `100 × 200` bounds (now filtered locally before full replay).
-  - Contradictory repair conflict message when an `expected` count mismatch fails and plural heading on a single partial move.
-  - `parseRow` / `boundedInteger` silently stripping Unicode BOM/NBSP (now strictly ASCII whitespace with `U+XXXX` formatting for invisible/control characters).
-  - `print.ts` omitting row 2+ `stopped` errors, per-row `replacement` markers, missing-marker warnings, and matched row ranges on blocked comparisons.
-  - `main.ts` / `styles.css` state-sync and UX issues (`Custom edit` dropdown option, `Reset example` remembering the last loaded preset, `repairRowIndex` & `.active-row` sync, `Escape` closing the print modal, `New swatch` starter action, and 390px mobile overflow).
-- **Real browser verification (headless Chrome via Playwright against `dist/`):** verified initial 2 & 7 pass, live rule switch to exact-edge fail, manual edit to 3 & 7 with linked finding/cell/token highlight, explicit apply of safe repair, 3-row blocked downstream marker loss (`8 → 7`, Row 2 & Row 3 `unavailable`, Apply disabled), conflicting local rules, `dc` and `201sc` rejections, printable sampler modal, `@media print` card isolation, `Escape` modal close, and zero horizontal overflow at `390px` — **0 console errors, 0 page errors**.
+  - Differential fuzz verification on **9,000 randomized/mutation multi-row cases** (`3,000` + `6,000`) comparing `swapSatisfiesMirror`, `swapSatisfiesEdge`, and early-return `safe` against brute-force `checkPattern`: **0 mismatches**.
+  - Contradictory repair conflict messages (`expected` count mismatch, single partial move, and partial move breaking a rule that already passes).
+  - Strict ASCII whitespace parsing with Unicode property `formatToken` (`U+XXXX` for control, bidi, joiner, and non-ASCII space characters across `parse.ts`, `results.ts`, and `print.ts`).
+  - `print.ts` notices for row 2+ `stopped` errors, per-row `replacement` markers, missing-marker warnings, and matched row ranges on blocked comparisons.
+  - `main.ts` / `styles.css` / `vite.config.ts` polish (`Custom edit` dropdown option, `Reset example` remembering the last loaded preset, `repairRowIndex` & `.active-row` sync, `Escape` closing the print modal with focus return, `New swatch` starter action, 390px mobile overflow fix, and `base: './'` relative build asset URLs).
+- **Real browser verification (headless Chrome via Playwright against `dist/`):** verified initial 2 & 7 pass, live rule switch to exact-edge fail, manual edit to 3 & 7 with linked finding/cell/token highlight, explicit apply of safe repair, 3-row blocked downstream marker loss (`8 → 7`, Row 2 & Row 3 `unavailable`, Apply disabled), conflicting local rules, `dc` and `201sc` rejections, `New swatch`, row reorder/delete state sync, printable sampler modal, `@media print` card isolation, `Escape` modal close + focus restore, and zero horizontal overflow at `390px` — **0 console errors, 0 page errors**.
 
-*Note: the mutation-check and Playwright scripts were run outside the repository during development and are not committed here; `npm test` reproduces the full 40-test suite directly.*
+*Note: the mutation-check and Playwright scripts were run outside the repository during development and are not committed here; `npm test` reproduces the full 41-test suite directly.*
 
 ## Covered & Unsupported Cases
 
