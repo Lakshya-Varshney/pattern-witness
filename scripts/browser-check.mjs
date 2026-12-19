@@ -246,6 +246,116 @@ try {
   assert.match(await page.locator('.json-error').innerText(), /Row 1 has unrecognized field "exactEdge"/);
   await page.keyboard.press('Escape');
 
+  // Priority 1: shaping placement diff when count, declared verdict, and marker gap still agree.
+  const silentMovePattern = {
+    width: '8',
+    marker: '4',
+    direction: 'ltr',
+    confirmTurning: true,
+    rows: [{ text: 'sc inc 4sc inc sc', expected: '10', mirror: true, setup: 'uncounted' }],
+  };
+  await page.getByRole('button', { name: 'Import / export JSON' }).click();
+  await json.fill(JSON.stringify(silentMovePattern));
+  await page.getByRole('button', { name: 'Load JSON', exact: true }).click();
+  await baseline.getByRole('button', { name: 'Pin baseline' }).click();
+  await rowText.fill('2sc inc 2sc inc 2sc');
+  assert.match(await baseline.innerText(), /All output counts match the baseline/);
+  assert.match(await baseline.innerText(), /No new failures, unavailable checks, or marker losses/);
+  const placementDiff = baseline.locator('[data-placement-diff="1"]');
+  assert.match(await placementDiff.innerText(), /inc @ 2[\s\S]*inc @ 7[\s\S]*inc @ 3[\s\S]*inc @ 6/);
+  const draftChip = placementDiff.locator('[data-placement-side="draft"][data-positions="3"]');
+  await draftChip.click();
+  await page.locator('[data-diagram-row="1"] .fabric-cell.highlighted[data-positions="3"][data-instruction="3"]').waitFor();
+  assert.equal(await page.locator('[data-diagram-row="1"] .token-chip.highlighted').innerText(), 'inc');
+  assert.equal(await draftChip.evaluate(el => el === document.activeElement), true);
+  assert.equal(await baseline.locator('[data-action="download-focused-witness"]').count(), 0);
+  await page.setViewportSize({ width: 390, height: 844 });
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  console.log('PASS: baseline flags silent shaping move (2,7 -> 3,6), links draft coordinates, and skips focused export when no regression');
+
+  // Priority 2: read-only marker replacement preview on row 3 (gap 6 fail, gap 7 pass, cancel, apply, undo).
+  await demo('baseline-manual-edit');
+  await rowText.fill('sc inc 5sc inc');
+  assert.equal(await page.locator('#replacement-row-select').inputValue(), '3');
+  const gapInput = page.locator('#replacement-gap-input');
+  await gapInput.fill('0');
+  await gapInput.press('Enter');
+  assert.equal(await gapInput.getAttribute('aria-invalid'), 'true');
+  assert.match(await page.locator('#replacement-notice').innerText(), /1 to 7/);
+  await gapInput.fill('6');
+  await gapInput.press('Enter');
+  const repResult = page.locator('[data-replacement-preview="3:6"]');
+  await repResult.waitFor();
+  assert.match(await repResult.innerText(), /Row 2:[\s\S]*Row 3 mirror shaping: unavailable → fail/);
+  await check(3, 'mirror', 'unavailable');
+  await gapInput.fill('7');
+  await gapInput.press('Enter');
+  const repPass = page.locator('[data-replacement-preview="3:7"]');
+  await repPass.waitFor();
+  assert.match(await repPass.innerText(), /Row 2:[\s\S]*Row 3 mirror shaping: unavailable → pass/);
+  await page.getByRole('button', { name: 'Cancel preview' }).click();
+  assert.equal(await repPass.count(), 0);
+  assert.equal(await gapInput.evaluate(el => el === document.activeElement), true);
+  await check(3, 'mirror', 'unavailable');
+  await gapInput.fill('7');
+  await page.getByRole('button', { name: 'Preview replacement' }).click();
+  await page.getByRole('button', { name: 'Apply replacement' }).click();
+  await check(3, 'mirror', 'pass');
+  await page.getByRole('button', { name: 'Undo', exact: true }).click();
+  await check(3, 'mirror', 'unavailable');
+  console.log('PASS: marker replacement preview checks invalid/fail/pass gaps read-only, keeps row 2 loss visible, and supports cancel/apply/undo');
+
+  // Priority 3: focused witness export (4-row variant -> rows 1-2, 2 omitted) reopened in a fresh browser context.
+  const fourRowPattern = {
+    width: '8',
+    marker: '6',
+    direction: 'ltr',
+    confirmTurning: true,
+    rows: [
+      { text: 'inc 3sc inc 3sc', expected: '10', setup: 'uncounted' },
+      { text: '2dec 6sc', expected: '8', mirror: true, setup: 'uncounted' },
+      { text: '6sc 2inc', expected: '10', mirror: true, setup: 'uncounted' },
+      { text: '10sc', expected: '10', setup: 'uncounted' },
+    ],
+  };
+  await page.getByRole('button', { name: 'Import / export JSON' }).click();
+  await json.fill(JSON.stringify(fourRowPattern));
+  await page.getByRole('button', { name: 'Load JSON', exact: true }).click();
+  await baseline.getByRole('button', { name: 'Pin baseline' }).click();
+  await rowText.fill('sc inc 5sc inc');
+  assert.match(await baseline.locator('[data-focused-witness-note]').innerText(), /rows 1–2 \(2 later rows omitted\)/);
+  const [focusedDownload] = await Promise.all([
+    page.waitForEvent('download'),
+    baseline.getByRole('button', { name: 'Download focused witness (rows 1–2)' }).click(),
+  ]);
+  const focusedPath = await focusedDownload.path();
+  assert.ok(focusedPath, 'Expected focused witness download path');
+  const focusedCtx = await browser.newContext({ viewport: { width: 1440, height: 1000 }, serviceWorkers: 'block' });
+  const focusedPage = await focusedCtx.newPage();
+  const focusedErrors = [];
+  focusedPage.on('pageerror', error => focusedErrors.push(error.message));
+  focusedPage.on('console', message => { if (message.type() === 'error') focusedErrors.push(message.text()); });
+  const fOrigin = new URL(url).origin;
+  await focusedPage.route('**/*', route => {
+    const req = new URL(route.request().url());
+    return ['http:', 'https:'].includes(req.protocol) && req.origin !== fOrigin ? route.abort() : route.continue();
+  });
+  await focusedPage.goto(url);
+  await focusedPage.locator('#baseline-slot input[data-field="witness-file"]').setInputFiles(focusedPath);
+  await focusedPage.locator('#baseline-slot [data-baseline-status="compared"]').waitFor();
+  assert.equal(await focusedPage.locator('[data-verdict-row="2"]').count(), 1);
+  assert.equal(await focusedPage.locator('[data-verdict-row="3"]').count(), 0);
+  await focusedPage.locator('#baseline-slot').getByRole('button', { name: /consumes the marker/ }).click();
+  await focusedPage.locator('[data-diagram-row="2"] .fabric-cell.highlighted[data-positions="7,8"][data-instruction="2"]').waitFor();
+  assert.equal(await focusedPage.locator('[data-diagram-row="2"] .token-chip.highlighted').innerText(), '2dec');
+  assert.deepEqual(focusedErrors, []);
+  await focusedCtx.close();
+  // Original comparison remains intact with all 4 rows.
+  assert.equal(await page.locator('[data-verdict-row="4"]').count(), 1);
+  assert.equal(await baseline.locator('[data-baseline-status="compared"]').count(), 1);
+  console.log('PASS: focused witness exports rows 1-2 (2 omitted), replays row 2 dec 7-8 fresh, and keeps original 4-row comparison intact');
+
   const lineagePattern = {
     width: '4',
     marker: '',
