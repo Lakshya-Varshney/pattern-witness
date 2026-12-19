@@ -324,6 +324,28 @@ try {
   console.log(`PASS: 100x200 max excerpt links row 2 dec at 199-200, stops on edit, and restores on undo (local load ${loadMs} ms, edit ${editMs} ms, undo ${undoMs} ms)`);
 
   await demo('judge-switch-2-7');
+  const paddedExcerpt = {
+    ...maxPattern,
+    width: '8',
+    rows: Array.from({ length: 34 }, () => ({ text: '8sc'.padEnd(4_000, ' '), setup: 'uncounted' })),
+  };
+  await page.getByRole('button', { name: 'Import / export JSON' }).click();
+  await json.fill(JSON.stringify(paddedExcerpt));
+  await page.getByRole('button', { name: 'Load JSON', exact: true }).click();
+  await baseline.getByRole('button', { name: 'Pin baseline' }).click();
+  const oversizedWitnessDownload = baseline.getByRole('button', { name: 'Download witness case' });
+  const oversizedDownloads = [];
+  const recordDownload = download => oversizedDownloads.push(download.suggestedFilename());
+  page.on('download', recordDownload);
+  await oversizedWitnessDownload.click();
+  assert.match(await baseline.innerText(), /Witness case exceeds the 256 KiB limit/);
+  assert.equal(await oversizedWitnessDownload.evaluate(el => el === document.activeElement), true);
+  assert.equal(await baseline.locator('[data-baseline-status="compared"]').count(), 1);
+  assert.equal(oversizedDownloads.length, 0);
+  page.off('download', recordDownload);
+  console.log('PASS: oversized witness export leaves the draft and comparison available');
+
+  await demo('judge-switch-2-7');
   for (const [text, message] of [['', /at least one stitch operation/], ['dc', /unsupported/], ['201sc', /Repeat counts/], ['2 sc', /unsupported/]]) {
     await rowText.fill(text);
     assert.match(await page.locator('.stopped-banner').innerText(), message);

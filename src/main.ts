@@ -6,7 +6,7 @@ import { renderDiagramHtml } from './ui/diagram';
 import { renderEditorHtml } from './ui/editor';
 import { esc } from './ui/escape';
 import { buildLabPair } from './core/rule-lab';
-import { isWitnessCaseEnvelope, parseWitnessCaseJson, serializeWitnessCase } from './core/witness-file';
+import { MAX_WITNESS_FILE_BYTES, isWitnessCaseEnvelope, parseWitnessCaseJson, serializeWitnessCase } from './core/witness-file';
 import { renderBaselineWitnessHtml, renderPrintCardsHtml } from './ui/print';
 import { renderRepairHtml, renderVerdictsHtml } from './ui/results';
 import { normalizeRuleLabState, renderRuleLabHtml } from './ui/rule-lab';
@@ -415,8 +415,8 @@ appEl.addEventListener('change', event => {
   } else if (field === 'witness-file') {
     const file = (target as HTMLInputElement).files?.[0];
     if (!file) return;
-    if (file.size > 262_144) {
-      state = { ...state, baselineNotice: 'Selected witness file exceeds the 256 KB import limit.' };
+    if (file.size > MAX_WITNESS_FILE_BYTES) {
+      state = { ...state, baselineNotice: 'Selected witness file exceeds the 256 KiB import limit.' };
       renderOutputsOnly();
       return;
     }
@@ -618,6 +618,12 @@ appEl.addEventListener('click', event => {
     if (!state.baseline || evaluateState(state).comparison?.status !== 'compared') return;
     const raw = serializeWitnessCase(state.baseline.pattern, state.pattern);
     const blob = new Blob([raw], { type: 'application/json' });
+    if (blob.size > MAX_WITNESS_FILE_BYTES) {
+      state = { ...state, baselineNotice: 'Witness case exceeds the 256 KiB limit. You can still print the witness.' };
+      renderOutputsOnly();
+      appEl!.querySelector<HTMLButtonElement>('[data-action="download-witness-case"]')?.focus({ preventScroll: true });
+      return;
+    }
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
     link.href = url;

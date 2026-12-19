@@ -6,6 +6,7 @@ import { formatToken } from './parse';
 
 export const WITNESS_CASE_FORMAT = 'pattern-witness-case';
 export const WITNESS_CASE_VERSION = 1;
+export const MAX_WITNESS_FILE_BYTES = 256 * 1024;
 const MAX_JSON_DEPTH = 32;
 const FORBIDDEN_KEYS: ReadonlySet<string> = new Set(['__proto__', 'constructor', 'prototype']);
 const WITNESS_KEYS: ReadonlySet<string> = new Set(['format', 'version', 'baseline', 'draft']);
@@ -113,6 +114,7 @@ export function parseWitnessCaseJson(raw: string): WitnessImportResult {
 }
 
 export function isWitnessCaseEnvelope(raw: string): boolean {
+  if (raw.length > MAX_PATTERN_JSON_CHARS) return false;
   try {
     const parsed: unknown = JSON.parse(raw);
     return isPlainRecord(parsed) && parsed.format === WITNESS_CASE_FORMAT;
