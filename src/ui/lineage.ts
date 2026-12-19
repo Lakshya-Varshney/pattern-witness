@@ -23,11 +23,12 @@ export function renderLineageHtml(
   const selectedRow = target ? Math.min(Math.max(1, target.row), rows.length) : rows.length;
   const maxOutput = rows[selectedRow - 1]?.trace.outputWidth ?? 1;
   const rowOptions = rows.map(row => (
-    `<option value="${row.number}" ${row.number === selectedRow ? 'selected' : ''}>Row ${row.number} (${row.trace.outputWidth} out)</option>`
+    `<option value="${row.number}" data-output-width="${row.trace.outputWidth}"
+      ${row.number === selectedRow ? 'selected' : ''}>Row ${row.number} (${row.trace.outputWidth} out)</option>`
   )).join('');
 
   const statusHtml = notice
-    ? `<p class="lineage-notice" role="status">${esc(notice)}</p>`
+    ? `<p id="lineage-notice" class="lineage-notice" role="status">${esc(notice)}</p>`
     : '';
 
   let bodyHtml = '';
@@ -121,6 +122,7 @@ export function renderLineageHtml(
           data-field="lineage-output"
           value="${target ? target.output : ''}"
           placeholder="1–${maxOutput}"
+          ${notice ? 'aria-invalid="true" aria-describedby="lineage-notice"' : ''}
         />
         <button type="button" class="btn btn-small" data-action="trace-back">Trace back</button>
         ${target ? '<button type="button" class="btn btn-small" data-action="clear-trace">Clear trace</button>' : ''}

@@ -164,9 +164,18 @@ try {
   await page.getByRole('button', { name: 'Import / export JSON' }).click();
   await json.fill(JSON.stringify(lineagePattern));
   await page.getByRole('button', { name: 'Load JSON', exact: true }).click();
+  await page.locator('#lineage-row-select').selectOption('1');
+  const lineageOutput = page.locator('#lineage-output-input');
+  await lineageOutput.fill('6');
+  await lineageOutput.press('Enter');
+  assert.match(await page.locator('.lineage-notice').innerText(), /1 to 5/);
+  assert.equal(await page.locator('#lineage-row-select').inputValue(), '1');
+  assert.equal(await lineageOutput.getAttribute('max'), '5');
+  assert.equal(await lineageOutput.inputValue(), '6');
+
   await page.locator('#lineage-row-select').selectOption('3');
-  await page.locator('#lineage-output-input').fill('1');
-  await page.locator('#lineage-output-input').press('Enter');
+  await lineageOutput.fill('1');
+  await lineageOutput.press('Enter');
   const lineageResult = page.locator('[data-lineage-result]');
   await lineageResult.waitFor();
   assert.match(await lineageResult.innerText(), /traces back to foundation stitch 1/i);
@@ -176,6 +185,10 @@ try {
   assert.match(await lineageResult.innerText(), /Path to row 2 input #2 \(dec #4\)/);
   assert.equal(await lineageResult.locator('[data-lineage-row="1"] .lineage-step-btn').count(), 1);
   assert.equal(await page.locator('[data-diagram-row="1"] .fabric-cell.lineage-hit').count(), 1);
+  const lineageStep = lineageResult.locator('[data-lineage-row="2"] .lineage-step-btn');
+  await lineageStep.press('Enter');
+  await page.locator('[data-diagram-row="2"] .fabric-cell.highlighted[data-positions="1,2"]').waitFor();
+  assert.equal(await lineageStep.evaluate(el => el === document.activeElement), true);
   await page.locator('[data-field="row-text"][data-index="1"]').fill('2sc');
   assert.equal(await page.locator('[data-lineage-result]').count(), 0);
   console.log('PASS: stitch lineage traces a decrease and shared increase to foundation stitch 1, and clears when invalidated');

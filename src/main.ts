@@ -363,13 +363,7 @@ appEl.addEventListener('change', event => {
     state = { ...state, preserve: target.value };
     renderOutputsOnly();
   } else if (field === 'lineage-row') {
-    const rowNum = Number(target.value);
-    const max = evaluateState(state).report.rows[rowNum - 1]?.trace.outputWidth;
-    const outputInput = appEl!.querySelector<HTMLInputElement>('#lineage-output-input');
-    if (outputInput && max) {
-      outputInput.max = String(max);
-      outputInput.placeholder = `1–${max}`;
-    }
+    syncLineageOutputRange();
   } else if (field === 'json-file') {
     const file = (target as HTMLInputElement).files?.[0];
     if (!file) return;
@@ -399,15 +393,32 @@ appEl.addEventListener('change', event => {
   }
 });
 
-function runLineageTrace(): void {
+function syncLineageOutputRange(): void {
   const rowSelect = appEl!.querySelector<HTMLSelectElement>('#lineage-row-select');
   const outputInput = appEl!.querySelector<HTMLInputElement>('#lineage-output-input');
-  state = traceStitchState(state, Number(rowSelect?.value ?? 0), outputInput?.value ?? '');
+  const max = rowSelect?.selectedOptions[0]?.dataset.outputWidth;
+  if (!outputInput || !max) return;
+  outputInput.max = max;
+  outputInput.placeholder = `1–${max}`;
+}
+
+function runLineageTrace(): void {
+  const row = appEl!.querySelector<HTMLSelectElement>('#lineage-row-select')?.value;
+  const output = appEl!.querySelector<HTMLInputElement>('#lineage-output-input')?.value;
+  if (!row || output === undefined) return;
+  state = traceStitchState(state, Number(row), output);
   renderOutputsOnly();
-  const focusTarget = state.lineageTarget
-    ? appEl!.querySelector<HTMLButtonElement>('[data-action="clear-trace"]')
-    : appEl!.querySelector<HTMLInputElement>('#lineage-output-input');
-  focusTarget?.focus({ preventScroll: true });
+  if (state.lineageTarget) {
+    appEl!.querySelector<HTMLButtonElement>('[data-action="clear-trace"]')?.focus({ preventScroll: true });
+    return;
+  }
+  const rowSelect = appEl!.querySelector<HTMLSelectElement>('#lineage-row-select');
+  const outputInput = appEl!.querySelector<HTMLInputElement>('#lineage-output-input');
+  if (!rowSelect || !outputInput) return;
+  rowSelect.value = row;
+  syncLineageOutputRange();
+  outputInput.value = output;
+  outputInput.focus({ preventScroll: true });
 }
 
 appEl.addEventListener('keydown', event => {
@@ -484,6 +495,10 @@ appEl.addEventListener('click', event => {
       : [];
     state = selectStitchState(state, { row, positions, instruction, source: action === 'select-cell' ? 'diagram' : 'token' });
     renderOutputsOnly();
+    if (button.classList.contains('lineage-step-btn')) {
+      appEl!.querySelector<HTMLElement>(`.lineage-step-btn[data-row="${row}"][data-instruction="${instruction}"]`)
+        ?.focus({ preventScroll: true });
+    }
   } else if (action === 'trace-back') {
     runLineageTrace();
   } else if (action === 'clear-trace') {
