@@ -1,9 +1,11 @@
 import { compareBaseline, pinBaseline, type BaselineComparison, type BaselineSnapshot } from '../core/baseline';
 import { checkPattern } from '../core/check';
 import { EXAMPLES, clonePattern } from '../core/examples';
+import { isValidLineageTarget, traceStitchBack, type StitchLineage } from '../core/lineage';
 import { MAX_ROWS, emptyRow, type Direction, type PatternInput, type Report, type Setup, type Side, type SingleEdge } from '../core/model';
 import { suggestRepair, type RepairResult } from '../core/repair';
 import type { Selection } from './diagram';
+import type { LineageTarget } from './lineage';
 
 const MAX_HISTORY = 50;
 
@@ -24,6 +26,8 @@ export interface AppState {
   copyNotice: string;
   baseline: BaselineSnapshot | null;
   baselineStructureChanged: boolean;
+  lineageTarget: LineageTarget | null;
+  lineageNotice: string;
 }
 
 export interface EvaluatedState {
@@ -31,6 +35,7 @@ export interface EvaluatedState {
   repair: RepairResult | null;
   effectiveRepairIndex: number;
   comparison: BaselineComparison | null;
+  lineage: StitchLineage | null;
 }
 
 function pushHistory(state: AppState): Pick<AppState, 'past' | 'future'> {
@@ -61,6 +66,8 @@ export function createInitialState(exampleId = EXAMPLES[0].id): AppState {
     copyNotice: '',
     baseline: null,
     baselineStructureChanged: false,
+    lineageTarget: null,
+    lineageNotice: '',
   };
 }
 
@@ -87,7 +94,35 @@ export function evaluateState(state: AppState): EvaluatedState {
   const comparison: BaselineComparison | null = state.baseline && (state.baselineStructureChanged
     ? { status: 'paused', reason: 'structure' }
     : compareBaseline(state.baseline, state.pattern, report));
-  return { report, repair, effectiveRepairIndex, comparison };
+  const lineage = state.lineageTarget
+    ? traceStitchBack(report.rows, state.lineageTarget.row, state.lineageTarget.output)
+    : null;
+  return { report, repair, effectiveRepairIndex, comparison, lineage };
+}
+
+function pruneInvalidLineage(state: AppState): AppState {
+  if (!state.lineageTarget) return state;
+  const report = checkPattern(state.pattern);
+  if (isValidLineageTarget(report.rows, state.lineageTarget)) return state;
+  return { ...state, lineageTarget: null, lineageNotice: '' };
+}
+
+export function traceStitchState(state: AppState, row: number, outputRaw: string): AppState {
+  const { report } = evaluateState(state);
+  if (!report.rows.length || !Number.isInteger(row) || row < 1 || row > report.rows.length) {
+    return { ...state, lineageTarget: null, lineageNotice: 'Trace a valid row before selecting an output stitch.' };
+  }
+  const max = report.rows[row - 1].trace.outputWidth;
+  const trimmed = outputRaw.trim();
+  const output = /^[1-9][0-9]*$/.test(trimmed) ? Number(trimmed) : NaN;
+  if (!Number.isInteger(output) || output < 1 || output > max) {
+    return { ...state, lineageTarget: null, lineageNotice: `Enter an output stitch from 1 to ${max}.` };
+  }
+  return { ...state, lineageTarget: { row, output }, lineageNotice: '' };
+}
+
+export function clearLineageState(state: AppState): AppState {
+  return { ...state, lineageTarget: null, lineageNotice: '' };
 }
 
 export function pinBaselineState(state: AppState): AppState {
@@ -104,7 +139,7 @@ export function undoState(state: AppState): AppState {
   const previous = state.past[state.past.length - 1];
   const past = state.past.slice(0, -1);
   const future = [clonePattern(state.pattern), ...state.future].slice(0, MAX_HISTORY);
-  return {
+  return pruneInvalidLineage({
     ...state,
     exampleId: '',
     pattern: clonePattern(previous),
@@ -114,7 +149,7 @@ export function undoState(state: AppState): AppState {
     copyNotice: '',
     activeRowIndex: Math.min(state.activeRowIndex, Math.max(0, previous.rows.length - 1)),
     repairRowIndex: Math.min(state.repairRowIndex, Math.max(0, previous.rows.length - 1)),
-  };
+  });
 }
 
 export function redoState(state: AppState): AppState {
@@ -122,7 +157,7 @@ export function redoState(state: AppState): AppState {
   const next = state.future[0];
   const future = state.future.slice(1);
   const past = [...state.past, clonePattern(state.pattern)].slice(-MAX_HISTORY);
-  return {
+  return pruneInvalidLineage({
     ...state,
     exampleId: '',
     pattern: clonePattern(next),
@@ -132,7 +167,7 @@ export function redoState(state: AppState): AppState {
     copyNotice: '',
     activeRowIndex: Math.min(state.activeRowIndex, Math.max(0, next.rows.length - 1)),
     repairRowIndex: Math.min(state.repairRowIndex, Math.max(0, next.rows.length - 1)),
-  };
+  });
 }
 
 export function loadExampleState(state: AppState, id: string): AppState {
@@ -148,6 +183,8 @@ export function loadExampleState(state: AppState, id: string): AppState {
     baseline: null,
     baselineStructureChanged: false,
     showWitnessModal: false,
+    lineageTarget: null,
+    lineageNotice: '',
     activeRowIndex: 0,
     repairRowIndex: autoPickRepairRow(pattern),
     preserve: 'left',
@@ -168,6 +205,8 @@ export function startNewSwatchState(state: AppState): AppState {
     baseline: null,
     baselineStructureChanged: false,
     showWitnessModal: false,
+    lineageTarget: null,
+    lineageNotice: '',
     pattern: {
       width: '6',
       marker: '3',
@@ -193,6 +232,8 @@ export function importPatternState(state: AppState, pattern: PatternInput): AppS
     baseline: null,
     baselineStructureChanged: false,
     showWitnessModal: false,
+    lineageTarget: null,
+    lineageNotice: '',
     activeRowIndex: 0,
     repairRowIndex: autoPickRepairRow(cloned),
     preserve: 'left',
@@ -217,7 +258,7 @@ export function setFoundationField(
   else if (field === 'marker') pattern.marker = String(value);
   else if (field === 'direction') pattern.direction = value as Direction;
   else pattern.confirmTurning = Boolean(value);
-  return { ...state, ...pushHistory(state), exampleId: '', pattern, selection: null, copyNotice: '' };
+  return pruneInvalidLineage({ ...state, ...pushHistory(state), exampleId: '', pattern, selection: null, copyNotice: '' });
 }
 
 export function setRowField(
@@ -260,7 +301,7 @@ export function setRowField(
     repairRowIndex = index;
   }
 
-  return { ...state, ...pushHistory(state), exampleId: '', pattern, activeRowIndex, repairRowIndex, selection: null, copyNotice: '' };
+  return pruneInvalidLineage({ ...state, ...pushHistory(state), exampleId: '', pattern, activeRowIndex, repairRowIndex, selection: null, copyNotice: '' });
 }
 
 export function switchPlacementRuleState(state: AppState, index: number, rule: 'mirror' | 'edge'): AppState {
@@ -268,10 +309,10 @@ export function switchPlacementRuleState(state: AppState, index: number, rule: '
   const pattern = clonePattern(state.pattern);
   pattern.rows[index].mirror = rule === 'mirror';
   pattern.rows[index].edge = rule === 'edge';
-  return {
+  return pruneInvalidLineage({
     ...state, ...pushHistory(state), exampleId: '', pattern, selection: null, copyNotice: '',
     activeRowIndex: index, repairRowIndex: index,
-  };
+  });
 }
 
 export function addRowState(state: AppState): AppState {
@@ -293,10 +334,10 @@ export function removeRowState(state: AppState, index: number): AppState {
   let repairRowIndex = state.repairRowIndex;
   if (repairRowIndex > index) repairRowIndex--;
   else if (repairRowIndex >= pattern.rows.length) repairRowIndex = pattern.rows.length - 1;
-  return {
+  return pruneInvalidLineage({
     ...state, ...pushHistory(state), exampleId: '', pattern, activeRowIndex, repairRowIndex,
     selection: null, copyNotice: '', baselineStructureChanged: state.baseline !== null,
-  };
+  });
 }
 
 export function moveRowState(state: AppState, index: number, delta: -1 | 1): AppState {
@@ -310,10 +351,10 @@ export function moveRowState(state: AppState, index: number, delta: -1 | 1): App
   if (repairRowIndex === index) repairRowIndex = target;
   else if (repairRowIndex === target) repairRowIndex = index;
 
-  return {
+  return pruneInvalidLineage({
     ...state, ...pushHistory(state), exampleId: '', pattern, activeRowIndex: target, repairRowIndex,
     selection: null, copyNotice: '', baselineStructureChanged: state.baseline !== null,
-  };
+  });
 }
 
 export function selectStitchState(state: AppState, selection: Selection): AppState {
@@ -328,12 +369,12 @@ export function selectStitchState(state: AppState, selection: Selection): AppSta
 export function applyRepairState(state: AppState): AppState {
   const { repair } = evaluateState(state);
   if (!repair?.canApply || !repair.candidate) return state;
-  return {
+  return pruneInvalidLineage({
     ...state,
     ...pushHistory(state),
     exampleId: '',
     pattern: clonePattern(repair.candidate.proposedPattern),
     selection: null,
     copyNotice: '',
-  };
+  });
 }

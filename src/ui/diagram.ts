@@ -1,6 +1,8 @@
+import type { StitchLineage } from '../core/lineage';
 import type { CheckedRow, PatternInput, Stitch } from '../core/model';
 import type { RepairResult } from '../core/repair';
 import { dirLabel, esc } from './escape';
+import { renderLineageHtml, type LineageTarget } from './lineage';
 
 export interface Selection {
   row: number;
@@ -58,6 +60,9 @@ export function renderDiagramHtml(
   rows: CheckedRow[],
   selection: Selection | null,
   repair: RepairResult | null,
+  lineageTarget: LineageTarget | null = null,
+  lineage: StitchLineage | null = null,
+  lineageNotice = '',
 ): string {
   if (!rows.length) {
     return `
@@ -71,6 +76,12 @@ export function renderDiagramHtml(
   const swapRow = repair?.candidate?.row;
   const swapFrom = repair?.candidate?.move.fromPosition;
   const swapTo = repair?.candidate?.move.toPosition;
+  const lineageOps = new Set<string>();
+  if (lineage) {
+    for (const row of lineage.rows) {
+      for (const step of row.steps) lineageOps.add(`${row.row}:${step.operation.instruction}`);
+    }
+  }
 
   const rowsHtml = rows.map(row => {
     const input = pattern.rows[row.number - 1];
@@ -97,6 +108,7 @@ export function renderDiagramHtml(
       const isError = !isSelected && sortedInputs.some(p => errorPositions.has(p));
       const isSwapFrom = swapRow === row.number && minPos === swapFrom;
       const isSwapTo = swapRow === row.number && minPos === swapTo;
+      const isLineageHit = lineageOps.has(`${row.number}:${op.instruction}`);
 
       const classes = [
         'fabric-cell',
@@ -104,6 +116,7 @@ export function renderDiagramHtml(
         sortedInputs.length === 2 ? 'span-2' : '',
         isSelected ? 'highlighted' : '',
         isError ? 'error-highlight' : '',
+        isLineageHit ? 'lineage-hit' : '',
         isSwapFrom ? 'swap-from' : '',
         isSwapTo ? 'swap-to' : '',
       ].filter(Boolean).join(' ');
@@ -140,10 +153,12 @@ export function renderDiagramHtml(
         || g.positions.some(p => selectedPositions.has(p))
       );
       const isError = !isSelected && g.positions.some(p => errorPositions.has(p));
+      const isLineageHit = g.instructions.some(inst => lineageOps.has(`${row.number}:${inst}`));
       const classes = [
         'token-chip',
         isSelected ? 'highlighted' : '',
         isError ? 'error-highlight' : '',
+        isLineageHit ? 'lineage-hit' : '',
       ].filter(Boolean).join(' ');
       const uniquePos = [...new Set(g.positions)].sort((a, b) => a - b);
 
@@ -210,6 +225,7 @@ export function renderDiagramHtml(
         <span><span class="key-sym">∧</span> dec (2→1)</span>
         <span><span class="key-marker"></span> marker gap</span>
       </div>
+      ${renderLineageHtml(rows, lineageTarget, lineage, lineageNotice)}
       ${rowsHtml}
     </div>
   `;

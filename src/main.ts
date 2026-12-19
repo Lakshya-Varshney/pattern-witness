@@ -11,6 +11,7 @@ import {
   addRowState,
   applyRepairState,
   clearBaselineState,
+  clearLineageState,
   createInitialState,
   evaluateState,
   importPatternState,
@@ -25,6 +26,7 @@ import {
   setRowField,
   startNewSwatchState,
   switchPlacementRuleState,
+  traceStitchState,
   undoState,
 } from './ui/state';
 
@@ -189,7 +191,7 @@ function syncHistoryButtons(): void {
 }
 
 function renderOutputsOnly(): void {
-  const { report, repair, effectiveRepairIndex, comparison } = evaluateState(state);
+  const { report, repair, effectiveRepairIndex, comparison, lineage } = evaluateState(state);
   const baselineSlot = appEl!.querySelector<HTMLDivElement>('#baseline-slot');
   const verdictSlot = appEl!.querySelector<HTMLDivElement>('#verdicts-slot');
   const diagramSlot = appEl!.querySelector<HTMLDivElement>('#diagram-slot');
@@ -198,7 +200,17 @@ function renderOutputsOnly(): void {
 
   if (baselineSlot) baselineSlot.innerHTML = renderBaselineHtml(comparison, !report.stopped, state.selection);
   if (verdictSlot) verdictSlot.innerHTML = renderVerdictsHtml(state.pattern, report, state.selection, state.copyNotice);
-  if (diagramSlot) diagramSlot.innerHTML = renderDiagramHtml(state.pattern, report.rows, state.selection, repair);
+  if (diagramSlot) {
+    diagramSlot.innerHTML = renderDiagramHtml(
+      state.pattern,
+      report.rows,
+      state.selection,
+      repair,
+      state.lineageTarget,
+      lineage,
+      state.lineageNotice,
+    );
+  }
   if (repairSlot) repairSlot.innerHTML = renderRepairHtml(report, effectiveRepairIndex, state.preserve, repair);
   if (printSlot) {
     printSlot.innerHTML = state.showWitnessModal
@@ -350,6 +362,14 @@ appEl.addEventListener('change', event => {
   } else if (field === 'repair-preserve' && isValidSide(target.value)) {
     state = { ...state, preserve: target.value };
     renderOutputsOnly();
+  } else if (field === 'lineage-row') {
+    const rowNum = Number(target.value);
+    const max = evaluateState(state).report.rows[rowNum - 1]?.trace.outputWidth;
+    const outputInput = appEl!.querySelector<HTMLInputElement>('#lineage-output-input');
+    if (outputInput && max) {
+      outputInput.max = String(max);
+      outputInput.placeholder = `1–${max}`;
+    }
   } else if (field === 'json-file') {
     const file = (target as HTMLInputElement).files?.[0];
     if (!file) return;
@@ -376,6 +396,25 @@ appEl.addEventListener('change', event => {
       const { report, repair, comparison } = evaluateState(state);
       renderModals(report, repair, comparison);
     });
+  }
+});
+
+function runLineageTrace(): void {
+  const rowSelect = appEl!.querySelector<HTMLSelectElement>('#lineage-row-select');
+  const outputInput = appEl!.querySelector<HTMLInputElement>('#lineage-output-input');
+  state = traceStitchState(state, Number(rowSelect?.value ?? 0), outputInput?.value ?? '');
+  renderOutputsOnly();
+  const focusTarget = state.lineageTarget
+    ? appEl!.querySelector<HTMLButtonElement>('[data-action="clear-trace"]')
+    : appEl!.querySelector<HTMLInputElement>('#lineage-output-input');
+  focusTarget?.focus({ preventScroll: true });
+}
+
+appEl.addEventListener('keydown', event => {
+  const target = event.target as HTMLElement;
+  if (event.key === 'Enter' && target.id === 'lineage-output-input') {
+    event.preventDefault();
+    runLineageTrace();
   }
 });
 
@@ -445,6 +484,12 @@ appEl.addEventListener('click', event => {
       : [];
     state = selectStitchState(state, { row, positions, instruction, source: action === 'select-cell' ? 'diagram' : 'token' });
     renderOutputsOnly();
+  } else if (action === 'trace-back') {
+    runLineageTrace();
+  } else if (action === 'clear-trace') {
+    state = clearLineageState(state);
+    renderOutputsOnly();
+    appEl!.querySelector<HTMLInputElement>('#lineage-output-input')?.focus({ preventScroll: true });
   } else if (action === 'apply-repair') {
     state = applyRepairState(state);
     renderFull();
