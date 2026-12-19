@@ -78,6 +78,7 @@ Supported repairs move one `inc` by swapping it with a single crochet, or move o
 | Production browser smoke check | Rule switch and undo, right-to-left source linking, safe application, print layout, blocked marker loss, manual baseline comparison and printable witness (keyboard open, focus trap, grayscale print view, focus return, and withheld on paused/stopped drafts), conflict, ambiguous JSON, malformed notation, mobile width and nested-path hosting. Configured in GitHub Actions CI after `npm run build` (live CI run pending until local commits are pushed). |
 
 To rerun the browser smoke check against the production bundle, use Playwright's Chromium.
+The smoke test exports the manual-edit witness as A4 and Letter PDFs and checks that the three-row demo fits on one page in both formats.
 
 ~~~sh
 npm run build
@@ -103,3 +104,5 @@ node scripts/check.mjs examples/downstream-marker-loss.json --repair
 ## AI assistance
 
 Antigravity (Gemini Helium) assisted with the existing implementation, including repair, JSON/CLI tooling, the browser UI and state controller, testing, CI and documentation, and later added the printable comparison witness and grayscale print styles, extended the browser smoke test and GitHub Actions CI workflow, prepared the separate blind hand-trace worksheet and answer key, and updated this README. OpenAI Codex contributed initial checker scaffolding, then independently audited the existing implementation. Codex reproduced the marker-identity bug and invalid mutation baseline, implemented and tested the replay, input, CLI, print and interaction fixes, wrote the repeatable browser check, and revised this handoff. Codex brainstormed and implemented the approved baseline comparison, hand-traced the demo fixture, and verified it with unit tests and Chromium. The examples and verification results above distinguish executed software checks from the pending human blind review and unmeasured designer workflow.
+
+Codex reviewed Antigravity's witness and added Chromium PDF pagination checks and the corresponding print stylesheet fix.

@@ -110,6 +110,13 @@ try {
   await page.locator('#print-area .witness-card').waitFor();
   await page.locator('.workspace-grid').waitFor({ state: 'hidden' });
   assert.match(await page.locator('#print-area').innerText(), /Physical stitches 7–8/);
+  const printTable = page.locator('#print-area .witness-table-wrap');
+  assert.equal(await printTable.evaluate(el => el.ownerDocument.defaultView.getComputedStyle(el).overflow), 'visible');
+  for (const format of ['A4', 'Letter']) {
+    const pdf = await page.pdf({ format });
+    const pages = pdf.toString('latin1').match(/\/Type\s*\/Page\b/g) ?? [];
+    assert.equal(pages.length, 1, `The three-row witness should fit on one ${format} page`);
+  }
   await page.emulateMedia({ media: 'screen' });
   await page.keyboard.press('Escape');
   await witnessDialog.waitFor({ state: 'hidden' });
@@ -133,7 +140,7 @@ try {
   await baseline.getByRole('button', { name: 'Clear baseline' }).click();
   await baseline.getByRole('button', { name: 'Pin baseline' }).waitFor();
   assert.equal(await rowText.inputValue(), 'sc inc 5sc inc');
-  console.log('PASS: pinned baseline sees count-preserving marker loss, links the decrease, and handles undo and invalid drafts');
+  console.log('PASS: baseline links count-preserving marker loss, prints on one A4 or Letter page, and handles undo and invalid drafts');
 
   await page.getByRole('button', { name: 'Import / export JSON' }).click();
   const json = page.getByRole('textbox', { name: 'Pattern JSON' });

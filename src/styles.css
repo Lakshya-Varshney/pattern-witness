@@ -851,62 +851,6 @@ input.mono {
   display: none;
 }
 
-@media print {
-  @page {
-    margin: 12mm;
-  }
-  body {
-    background: #fff;
-    color: #111;
-  }
-  .app-shell > *:not(.print-preview-area) {
-    display: none !important;
-  }
-  .print-preview-area {
-    display: block !important;
-  }
-  .sampler-grid {
-    display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
-    gap: 16px;
-  }
-  .sampler-card {
-    border: 1.5px solid #111;
-    border-radius: 6px;
-    padding: 14px;
-    background: #fff !important;
-    color: #111;
-    page-break-inside: avoid;
-    break-inside: avoid;
-  }
-  .witness-card {
-    margin: 0;
-    padding: 12px 14px;
-  }
-  .witness-table-wrap {
-    overflow: visible;
-  }
-  .witness-table {
-    font-size: 11px;
-  }
-  .witness-table th,
-  .witness-table td {
-    padding: 5px 6px;
-  }
-  .witness-consequence {
-    background: #f2f2f2 !important;
-    border-color: #111 !important;
-  }
-  .witness-row-edited {
-    background: #f7f7f7 !important;
-  }
-  .witness-tag {
-    border-color: #111 !important;
-    color: #111 !important;
-    background: #fff !important;
-  }
-}
-
 .sampler-card h3 {
   margin: 0 0 6px;
   font-family: var(--font-serif);
@@ -1055,6 +999,62 @@ input.mono {
   border-radius: 8px;
   padding: 14px;
   background: #fcfaf7;
+}
+
+@media print {
+  @page {
+    margin: 12mm;
+  }
+  body {
+    background: #fff;
+    color: #111;
+  }
+  .app-shell > *:not(.print-preview-area) {
+    display: none !important;
+  }
+  .print-preview-area {
+    display: block !important;
+  }
+  .sampler-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+    gap: 16px;
+  }
+  .sampler-card {
+    border: 1.5px solid #111;
+    border-radius: 6px;
+    padding: 14px;
+    background: #fff !important;
+    color: #111;
+    page-break-inside: avoid;
+    break-inside: avoid;
+  }
+  .witness-card {
+    margin: 0;
+    padding: 12px 14px;
+  }
+  .witness-table-wrap {
+    overflow: visible;
+  }
+  .witness-table {
+    font-size: 11px;
+  }
+  .witness-table th,
+  .witness-table td {
+    padding: 5px 6px;
+  }
+  .witness-consequence {
+    background: #f2f2f2 !important;
+    border-color: #111 !important;
+  }
+  .witness-row-edited {
+    background: #f7f7f7 !important;
+  }
+  .witness-tag {
+    border-color: #111 !important;
+    color: #111 !important;
+    background: #fff !important;
+  }
 }
 
 .judge-bar {
