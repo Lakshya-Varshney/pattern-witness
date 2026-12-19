@@ -182,6 +182,12 @@ describe('manual draft comparison', () => {
     expect(html).toContain('data-positions="3"');
     expect(html).toContain('data-positions="6"');
     expect(html).toContain('data-action="select-cell"');
+
+    // Printed witness card must also show the silent shaping relocation.
+    const printed = renderBaselineWitnessHtml(pinBaseline(base), draft, checkPattern(draft), comparison);
+    expect(printed).toContain('Placement review:');
+    expect(printed).toContain('inc@2, inc@7');
+    expect(printed).toContain('inc@3, inc@6');
   });
 
   it('treats equivalent notation as identical placement and detects R->L and dec span shifts', () => {

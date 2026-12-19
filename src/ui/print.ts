@@ -249,6 +249,9 @@ export function renderBaselineWitnessHtml(
     const verdictItems = changed?.checkChanges.map(cc => (
       `<div>${esc(CHECK_LABELS[cc.rule])}: ${esc(cc.before)} → <strong>${esc(cc.after)}</strong></div>`
     )).join('') || '<div>No verdict change</div>';
+    const placementNote = changed?.placementDiff
+      ? `<div class="witness-meta"><strong>Placement review:</strong> baseline [${changed.placementDiff.removed.map(it => `${esc(it.stitch)}@${it.positions.join('–')}`).join(', ') || 'none'}] → draft [${changed.placementDiff.added.map(it => `${esc(it.stitch)}@${it.positions.join('–')}`).join(', ') || 'none'}]</div>`
+      : '';
     const countCell = beforeRow.trace.outputWidth === afterRow.trace.outputWidth
       ? `${beforeRow.trace.outputWidth} → ${afterRow.trace.outputWidth} (same)`
       : `<strong>${beforeRow.trace.outputWidth} → ${afterRow.trace.outputWidth}</strong>`;
@@ -270,7 +273,7 @@ export function renderBaselineWitnessHtml(
         </td>
         <td>${countCell}</td>
         <td><div>${inMarker}</div><div>${outMarker}${lostNote}</div></td>
-        <td>${verdictItems}</td>
+        <td>${verdictItems}${placementNote}</td>
       </tr>
     `;
   }).join('');

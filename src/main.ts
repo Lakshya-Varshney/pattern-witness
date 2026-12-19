@@ -6,7 +6,7 @@ import { renderDiagramHtml } from './ui/diagram';
 import { renderEditorHtml } from './ui/editor';
 import { esc } from './ui/escape';
 import { buildLabPair } from './core/rule-lab';
-import { MAX_WITNESS_FILE_BYTES, buildFocusedWitnessCase, isWitnessCaseEnvelope, parseWitnessCaseJson, serializeWitnessCase } from './core/witness-file';
+import { MAX_WITNESS_FILE_BYTES, buildFocusedWitnessCase, formatWitnessReport, isWitnessCaseEnvelope, parseWitnessCaseJson, serializeWitnessCase } from './core/witness-file';
 import { renderBaselineWitnessHtml, renderPrintCardsHtml } from './ui/print';
 import { renderRepairHtml, renderVerdictsHtml } from './ui/results';
 import { normalizeRuleLabState, renderRuleLabHtml } from './ui/rule-lab';
@@ -655,6 +655,18 @@ appEl.addEventListener('click', event => {
     state = { ...state, showWitnessModal: true, showPrintModal: false, showRuleLabModal: false, showJsonModal: false, jsonError: '' };
     renderOutputsOnly();
     appEl!.querySelector<HTMLButtonElement>('[data-action="close-witness"]')?.focus();
+  } else if (action === 'copy-witness-report') {
+    const { report, comparison } = evaluateState(state);
+    if (!state.baseline || !comparison || comparison.status !== 'compared') return;
+    const text = formatWitnessReport(state.baseline.pattern, state.pattern, report, comparison);
+    if (navigator.clipboard?.writeText) {
+      navigator.clipboard.writeText(text).then(
+        () => { button.textContent = 'Copied summary'; },
+        () => { button.textContent = 'Copy blocked'; },
+      );
+    } else {
+      button.textContent = 'Unavailable';
+    }
   } else if (action === 'download-witness-case') {
     if (!state.baseline || evaluateState(state).comparison?.status !== 'compared') return;
     const raw = serializeWitnessCase(state.baseline.pattern, state.pattern);

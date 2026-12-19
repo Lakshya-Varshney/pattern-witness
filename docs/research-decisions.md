@@ -37,3 +37,17 @@ Prepared December 19, 2026 for the Code Olympics Winter 2026 Precision track. Ex
 - External conventions above are documentation references; all test fixtures are original constructed excerpts.
 - Automated tests, independent reference checks, and Chromium smoke checks are executed software evidence.
 - **Human blind review remains pending** (no human reviewer available); worksheet and answer key remain separate under `docs/review/`.
+
+## Second research pass — tech-editor handoff & math audit
+
+Additional primary/industry references consulted December 19, 2026:
+
+| Source | Key observation | How it affected Pattern Witness |
+|---|---|---|
+| [Emily Eva — crochet technical editing](https://emilyeva.es) / [Fiat Fiber Arts count conventions](https://fiatfiberarts.com) | Tech editors keep cumulative row-math grids and send concise errata tables listing row, original text, edited text, and rationale rather than raw app state. | Add copyable plain-text witness/errata report (`formatWitnessReport`), mirror silent placement diffs onto the printed witness card, and add a read-only `Shaping & count audit` grid (`src/core/balance.ts`). |
+| [CrochetPARADE CLI community note](https://crochetparade.org) | Browser-only verification engines need separate wrappers to return CI exit codes on saved files. | Extend `scripts/check.mjs` to replay `pattern-witness-case` JSON files directly with exit codes `0` (no regression), `1` (regression), and `2` (invalid/tampered/oversized). |
+
+- **Print parity gap closed:** `renderBaselineWitnessHtml` now renders silent shaping placement diffs (`inc @ 2, 7 → inc @ 3, 6`) alongside verdicts so the printed page matches the screen.
+- **Errata text export:** `formatWitnessReport` neutralizes newlines/control/bidi characters via `formatToken` and keeps the scoped claim explicit.
+- **Shaping & count audit:** Informational-only table showing `in → out (Δ)`, `sc`/`inc`/`inc3`/`dec` counts, and left/right counts around the primary marker (`marker lost` when crossed). Never turns unequal sides into a failure verdict.
+- **Implementation risk:** Low. All three reuse `checkPattern`, `compareBaseline`, `parseWitnessCaseJson`, and `formatToken` with zero new dependencies.

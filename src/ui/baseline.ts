@@ -104,7 +104,7 @@ export function renderBaselineHtml(
       <h2 class="panel-title" tabindex="-1">Compare with baseline</h2>
       <div class="baseline-actions">
         ${comparison?.status === 'compared'
-          ? '<button class="btn btn-small" type="button" data-action="open-witness">Print witness</button><button class="btn btn-small" type="button" data-action="download-witness-case">Download witness case</button>'
+          ? '<button class="btn btn-small" type="button" data-action="open-witness">Print witness</button><button class="btn btn-small" type="button" data-action="copy-witness-report">Copy errata summary</button><button class="btn btn-small" type="button" data-action="download-witness-case">Download witness case</button>'
           : ''}
         ${canFocus && regression
           ? `<button class="btn btn-small" type="button" data-action="download-focused-witness">Download focused witness (rows 1–${regression.row})</button>`

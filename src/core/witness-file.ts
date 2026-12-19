@@ -3,6 +3,7 @@ import { checkPattern } from './check';
 import { MAX_PATTERN_JSON_CHARS, parsePatternJson } from './io';
 import type { PatternInput, Report } from './model';
 import { formatToken } from './parse';
+import { CHECK_LABELS } from './repair-diff';
 
 export const WITNESS_CASE_FORMAT = 'pattern-witness-case';
 export const WITNESS_CASE_VERSION = 1;
@@ -171,4 +172,68 @@ export function buildFocusedWitnessCase(
     return { error: 'Focused witness did not reproduce the same first consequence and was not exported.' };
   }
   return { json, throughRow, omittedRows };
+}
+
+/**
+ * Formats a concise plain-text errata / comparison summary safe to paste into review notes.
+ */
+export function formatWitnessReport(
+  baseline: PatternInput,
+  draft: PatternInput,
+  draftReport: Report,
+  comparison: BaselineComparison,
+): string {
+  const clean = (value: string) => value.split(' ').map(formatToken).join(' ');
+  const markerTrimmed = draft.marker.replace(/^[ \t\r\n]+|[ \t\r\n]+$/g, '');
+  const lines: string[] = [
+    'Pattern Witness Comparison Report',
+    `Foundation: ${clean(draft.width)} stitches | Marker: ${markerTrimmed ? clean(markerTrimmed) : 'none'} | First direction: ${draft.direction === 'ltr' ? 'L -> R' : 'R -> L'} | Turning chains confirmed uncounted: ${draft.confirmTurning ? 'yes' : 'no'}`,
+  ];
+  if (comparison.status === 'paused') {
+    lines.push(`Status: PAUSED (${comparison.reason}). Restore matching setup/rules or re-pin.`);
+    return lines.join('\n');
+  }
+  if (comparison.status === 'stopped') {
+    const loc = comparison.finding.row > 0 ? `row ${comparison.finding.row}` : 'foundation setup';
+    lines.push(`Status: STOPPED at ${loc}: ${clean(comparison.finding.message)}`);
+    return lines.join('\n');
+  }
+
+  const countList = draftReport.rows.map(row => row.trace.outputWidth).join(', ');
+  lines.push(comparison.allCountsMatch
+    ? `Counts: all match baseline (${countList}).`
+    : `Counts: changed from baseline (draft: ${countList}).`);
+  const first = comparison.firstRegression;
+  if (first) {
+    const f = comparison.firstFinding?.finding;
+    const pos = f?.positions?.length ? ` | physical ${[...f.positions].sort((a, b) => a - b).join('-')}` : '';
+    const op = f?.operation
+      ? ` | instr #${f.operation.instruction} (${clean(f.operation.source.token)}${f.operation.repeatCount > 1 ? `, #${f.operation.repeatIndex} of ${f.operation.repeatCount}` : ''})`
+      : '';
+    lines.push(`First new consequence: Row ${first.row} [${first.rule}/${first.kind}]${op}${pos} — ${clean(f?.message ?? first.message)}`);
+  } else {
+    lines.push('First new consequence: none under declared rules.');
+  }
+
+  for (const row of comparison.rows) {
+    const bText = clean(baseline.rows[row.number - 1]?.text ?? '');
+    const dText = clean(draft.rows[row.number - 1]?.text ?? '');
+    const label = row.edited ? 'edited' : 'unchanged';
+    lines.push(`Row ${row.number} (${label}) | out ${row.beforeCount} -> ${row.afterCount} | pinned: "${bText}" | draft: "${dText}"`);
+    for (const mc of row.markerChanges) {
+      const val = mc.label ? clean(mc.label) : `${mc.before ?? 'none'} -> ${mc.after ?? 'none'}`;
+      lines.push(`  - ${mc.field === 'inputGap' ? 'Input gap' : 'Output gap'}: ${val}`);
+    }
+    for (const cc of row.checkChanges) {
+      lines.push(`  - ${CHECK_LABELS[cc.rule]}: ${cc.before} -> ${cc.after}`);
+    }
+    if (row.placementDiff) {
+      const fmt = (items: typeof row.placementDiff.removed) => items.map(it => (
+        `${it.stitch}@${it.positions.join('-')} (${clean(it.token)} #${it.instruction})`
+      )).join(', ') || 'none';
+      lines.push(`  - Shaping placement review (verdicts unchanged): baseline [${fmt(row.placementDiff.removed)}] | draft [${fmt(row.placementDiff.added)}]`);
+    }
+  }
+  lines.push('Scope: Applies strictly to the entered excerpt, declared rules, and uncounted turning chains.');
+  return lines.join('\n');
 }

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { EXAMPLES, clonePattern } from '../src/core/examples';
 import { MAX_PATTERN_JSON_CHARS, parsePatternJson } from '../src/core/io';
-import { WITNESS_CASE_FORMAT, buildFocusedWitnessCase, isWitnessCaseEnvelope, parseWitnessCaseJson, serializeWitnessCase } from '../src/core/witness-file';
+import { WITNESS_CASE_FORMAT, buildFocusedWitnessCase, formatWitnessReport, isWitnessCaseEnvelope, parseWitnessCaseJson, serializeWitnessCase } from '../src/core/witness-file';
 import { renderBaselineHtml } from '../src/ui/baseline';
 import { createInitialState, evaluateState, openWitnessCaseState, pinBaselineState, setRowField } from '../src/ui/state';
 
@@ -125,5 +125,31 @@ describe('replayable witness case file', () => {
     expect('error' in buildFocusedWitnessCase(baseline, baseline, matching.comparison)).toBe(true);
     expect(renderBaselineHtml(matching.comparison, true, null, '', baseline.rows.length))
       .not.toContain('download-focused-witness');
+  });
+
+  it('formats plain-text errata reports with silent placement diffs and neutralizes bidi/newlines', () => {
+    const base = {
+      width: '8',
+      marker: '4',
+      direction: 'ltr' as const,
+      confirmTurning: true,
+      rows: [{ ...clonePattern(EXAMPLES[0].pattern).rows[0], text: 'sc inc 4sc inc sc', expected: '10', mirror: true, edge: false }],
+    };
+    const draft = { ...base, rows: [{ ...base.rows[0], text: '2sc inc 2sc inc 2sc' }] };
+    const state = setRowField(pinBaselineState({ ...createInitialState(), pattern: base }), 0, 'text', '2sc inc 2sc inc 2sc');
+    const ev = evaluateState(state);
+    const reportText = formatWitnessReport(base, draft, ev.report, ev.comparison!);
+    expect(reportText).toContain('Pattern Witness Comparison Report');
+    expect(reportText).toContain('Counts: all match baseline (10).');
+    expect(reportText).toContain('Shaping placement review (verdicts unchanged):');
+    expect(reportText).toContain('inc@2 (inc #2), inc@7 (inc #7)');
+    expect(reportText).toContain('inc@3 (inc #3), inc@6 (inc #6)');
+    expect(reportText).toContain('Scope: Applies strictly to the entered excerpt');
+
+    const spoofed = { ...base, width: '8\nFAKE: PASS', marker: '4\u202E' };
+    const spoofText = formatWitnessReport(spoofed, spoofed, ev.report, ev.comparison!);
+    expect(spoofText).not.toContain('\nFAKE: PASS');
+    expect(spoofText).toContain('U+000A');
+    expect(spoofText).toContain('U+202E');
   });
 });
