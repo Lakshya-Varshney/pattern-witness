@@ -191,3 +191,46 @@ export function enumerateLegalRows(inputWidth: number): RefStitch[][] {
   walk(inputWidth);
   return results;
 }
+
+export interface RefPatternRowInput {
+  ops: RefStitch[];
+  replacement: number | null;
+  mirror: boolean;
+  edge: boolean;
+}
+
+export interface RefPatternRowResult extends RefRowResult {
+  direction: RefDirection;
+  inputGap: number | null;
+  lostAt: number | null;
+}
+
+export function simulatePattern(
+  width: number,
+  marker: number | null,
+  firstDirection: RefDirection,
+  rows: RefPatternRowInput[],
+): RefPatternRowResult[] {
+  let currentWidth = width;
+  let currentGap = marker;
+  let lostAt: number | null = null;
+  const out: RefPatternRowResult[] = [];
+
+  for (let i = 0; i < rows.length; i++) {
+    const row = rows[i];
+    const direction: RefDirection = i % 2 === 0 ? firstDirection : firstDirection === 'ltr' ? 'rtl' : 'ltr';
+    if (row.replacement !== null) {
+      currentGap = row.replacement;
+      lostAt = null;
+    }
+    const inputGap = currentGap;
+    const res = simulateRow(row.ops, direction, currentWidth, inputGap, row.mirror, row.edge);
+    if (res.lostMarker) lostAt = i + 1;
+    out.push({ ...res, direction, inputGap, lostAt });
+    currentWidth = res.outputWidth;
+    currentGap = res.outputGap;
+  }
+
+  return out;
+}
+

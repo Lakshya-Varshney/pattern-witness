@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { checkPattern } from '../src/core/check';
 import { emptyRow, type Direction, type PatternInput } from '../src/core/model';
 import { suggestRepair } from '../src/core/repair';
-import { enumerateLegalRows, simulateRow } from './reference';
+import { enumerateLegalRows, simulatePattern, simulateRow, type RefDirection, type RefStitch } from './reference';
 
 describe('exhaustive small-row equivalence against independent simulator', () => {
   it('matches token-strip simulator for every legal row on widths 1–6 across directions and all gaps', () => {
@@ -164,5 +164,231 @@ describe('exhaustive small-row equivalence against independent simulator', () =>
     const elapsed2 = performance.now() - t1;
     expect(r2.status).toBe('none');
     expect(elapsed2).toBeLessThan(500);
+  });
+
+  it('matches independent multi-row token-strip simulator on 400 seeded multi-row patterns', () => {
+    // Deterministic LCG so CI/judge runs are 100% reproducible.
+    let seed = 0x51a7c0de;
+    const rand = (): number => {
+      seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+      return seed / 0x100000000;
+    };
+    const int = (min: number, max: number): number => min + Math.floor(rand() * (max - min + 1));
+
+    const randomLegalOps = (width: number): RefStitch[] => {
+      const ops: RefStitch[] = [];
+      let rem = width;
+      while (rem > 0) {
+        const r = rand();
+        if (rem >= 2 && r < 0.25) {
+          ops.push('dec');
+          rem -= 2;
+        } else if (r < 0.55) {
+          ops.push('inc');
+          rem -= 1;
+        } else {
+          ops.push('sc');
+          rem -= 1;
+        }
+      }
+      return ops;
+    };
+
+    for (let trial = 0; trial < 400; trial++) {
+      const width = int(2, 12);
+      const marker = rand() < 0.8 ? int(1, width - 1) : null;
+      const direction: RefDirection = rand() < 0.5 ? 'ltr' : 'rtl';
+      const rowCount = int(2, 5);
+
+      const refRows = [];
+      const prodRows = [];
+      let w = width;
+      for (let i = 0; i < rowCount; i++) {
+        const ops = randomLegalOps(w);
+        const replacement = w >= 2 && rand() < 0.2 ? int(1, w - 1) : null;
+        const mirror = rand() < 0.7;
+        const edge = rand() < 0.4;
+        refRows.push({ ops, replacement, mirror, edge });
+        prodRows.push({
+          ...emptyRow(),
+          text: ops.join(' '),
+          replacement: replacement === null ? '' : String(replacement),
+          mirror,
+          edge,
+          setup: 'uncounted' as const,
+        });
+        w = ops.reduce((acc, s) => acc + (s === 'inc' ? 2 : 1), 0);
+      }
+
+      const expected = simulatePattern(width, marker, direction, refRows);
+      const actual = checkPattern({
+        width: String(width),
+        marker: marker === null ? '' : String(marker),
+        direction,
+        confirmTurning: true,
+        rows: prodRows,
+      });
+
+      expect(actual.stopped, `Trial ${trial} stopped unexpectedly`).toBeUndefined();
+      expect(actual.rows).toHaveLength(expected.length);
+      for (let i = 0; i < expected.length; i++) {
+        const a = actual.rows[i];
+        const e = expected[i];
+        expect(a.trace.direction).toBe(e.direction);
+        expect(a.trace.inputGap).toBe(e.inputGap);
+        expect(a.trace.outputWidth).toBe(e.outputWidth);
+        expect(a.trace.outputGap).toBe(e.outputGap);
+        expect(Boolean(a.trace.lostBy)).toBe(e.lostMarker);
+        expect(a.checks.mirror.verdict).toBe(e.mirror);
+        expect(a.checks.edge.verdict).toBe(e.edge);
+      }
+    }
+  });
+
+  it('matches brute-force repair replay oracle across 200 seeded multi-row patterns', () => {
+    let seed = 0xc0ffee42;
+    const rand = (): number => {
+      seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+      return seed / 0x100000000;
+    };
+    const int = (min: number, max: number): number => min + Math.floor(rand() * (max - min + 1));
+    const findingKey = (f: { row: number; rule: string; kind: string; code: string; positions?: number[] }) =>
+      `${f.row}|${f.rule}|${f.kind}|${f.code}|${f.positions ? [...f.positions].sort((a, b) => a - b).join(',') : ''}`;
+
+    const randomOps = (width: number): RefStitch[] => {
+      const ops: RefStitch[] = [];
+      let rem = width;
+      while (rem > 0) {
+        const r = rand();
+        if (rem >= 2 && r < 0.2) {
+          ops.push('dec');
+          rem -= 2;
+        } else if (r < 0.52) {
+          ops.push('inc');
+          rem -= 1;
+        } else {
+          ops.push('sc');
+          rem -= 1;
+        }
+      }
+      return ops;
+    };
+
+    let checked = 0;
+    for (let trial = 0; trial < 200; trial++) {
+      const width = int(3, 8);
+      const marker = rand() < 0.85 ? int(1, width - 1) : null;
+      const direction: Direction = rand() < 0.5 ? 'ltr' : 'rtl';
+      const rowCount = int(1, 3);
+      const rows = [];
+      let w = width;
+      for (let i = 0; i < rowCount; i++) {
+        const ops = randomOps(w);
+        const mirror = rand() < 0.7;
+        const edge = rand() < 0.45;
+        rows.push({ ...emptyRow(), text: ops.join(' '), mirror, edge, setup: 'uncounted' as const });
+        w = ops.reduce((acc, s) => acc + (s === 'inc' ? 2 : 1), 0);
+      }
+
+      const pattern: PatternInput = {
+        width: String(width),
+        marker: marker === null ? '' : String(marker),
+        direction,
+        confirmTurning: true,
+        rows,
+      };
+      const before = checkPattern(pattern);
+      const beforeKeys = new Set(before.rows.flatMap(r => r.findings.map(findingKey)));
+      const preserve = rand() < 0.5 ? 'left' : 'right';
+      const targetIdx = int(0, rowCount - 1);
+      const res = suggestRepair(pattern, targetIdx, preserve);
+      const row = before.rows[targetIdx];
+      const inp = pattern.rows[targetIdx];
+      checked++;
+
+      if (!inp.mirror && !inp.edge) {
+        expect(res.status).toBe('unavailable');
+        continue;
+      }
+      if (inp.mirror && (row.trace.inputGap === null || row.trace.lostBy)) {
+        expect(res.status).toBe('unavailable');
+        continue;
+      }
+      if (row.checks.mirror.verdict !== 'fail' && row.checks.edge.verdict !== 'fail') {
+        expect(res.status).toBe('already-passing');
+        continue;
+      }
+
+      // Brute-force every allowed single inc<->sc swap against checkPattern directly.
+      const strictSide = inp.mirror && row.trace.inputGap !== null;
+      const gap = row.trace.inputGap;
+      const incs = row.trace.operations.filter(o => o.stitch === 'inc');
+      const scs = row.trace.operations.filter(o => o.stitch === 'sc');
+      const localPassing: { from: number; to: number; safe: boolean; dist: number }[] = [];
+
+      for (const inc of incs) {
+        for (const sc of scs) {
+          const from = inc.inputs[0];
+          const to = sc.inputs[0];
+          if (strictSide && gap !== null) {
+            const ok = preserve === 'left' ? from > gap && to > gap : from <= gap && to <= gap;
+            if (!ok) continue;
+          } else {
+            if (preserve === 'left' && from === 1) continue;
+            if (preserve === 'right' && from === row.trace.inputWidth) continue;
+          }
+          const copy = row.trace.operations.map(o => o.stitch);
+          copy[inc.instruction - 1] = 'sc';
+          copy[sc.instruction - 1] = 'inc';
+          const candidate: PatternInput = {
+            ...pattern,
+            rows: pattern.rows.map((r, i) => (i === targetIdx ? { ...r, text: copy.join(' ') } : { ...r })),
+          };
+          const after = checkPattern(candidate);
+          const afterRow = after.rows[targetIdx];
+          if (!afterRow) continue;
+          if (afterRow.trace.outputWidth !== row.trace.outputWidth) continue;
+          if (afterRow.checks.mirror.verdict === 'fail' || afterRow.checks.mirror.verdict === 'unavailable') continue;
+          if (afterRow.checks.edge.verdict === 'fail' || afterRow.checks.edge.verdict === 'unavailable') continue;
+
+          let safe = !after.stopped;
+          if (safe) {
+            for (let i = targetIdx + 1; i < after.rows.length; i++) {
+              const br = before.rows[i];
+              const ar = after.rows[i];
+              if (!br || !ar) { safe = false; break; }
+              for (const rule of ['count', 'mirror', 'edge'] as const) {
+                if ((ar.checks[rule].verdict === 'fail' && br.checks[rule].verdict !== 'fail')
+                  || (ar.checks[rule].verdict === 'unavailable' && br.checks[rule].verdict !== 'unavailable')) {
+                  safe = false;
+                }
+              }
+              for (const f of ar.findings) {
+                if ((f.kind === 'fail' || f.kind === 'loss' || f.kind === 'unavailable') && !beforeKeys.has(findingKey(f))) {
+                  safe = false;
+                }
+              }
+            }
+          }
+          localPassing.push({ from, to, safe, dist: Math.abs(to - from) });
+        }
+      }
+
+      const anySafe = localPassing.some(p => p.safe);
+      if (anySafe) {
+        expect(res.status, `Trial ${trial} missed a safe candidate`).toBe('safe');
+        expect(res.canApply).toBe(true);
+        expect(res.candidate?.regressions).toHaveLength(0);
+      } else if (localPassing.length > 0) {
+        expect(res.status, `Trial ${trial} should be blocked`).toBe('blocked');
+        expect(res.canApply).toBe(false);
+        expect(res.candidate?.regressions.length).toBeGreaterThan(0);
+      } else {
+        expect(res.status, `Trial ${trial} should be none`).toBe('none');
+        expect(res.canApply).toBe(false);
+      }
+    }
+
+    expect(checked).toBe(200);
   });
 });

@@ -7,6 +7,7 @@
   "scripts": {
     "dev": "vite",
     "test": "vitest run",
+    "verify:mutations": "node scripts/mutation-check.mjs",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview"
   },
