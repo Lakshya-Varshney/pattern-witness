@@ -37,13 +37,13 @@ const mutations = [
   },
   {
     name: 'Drop fail->worse-fail downstream regression check',
-    file: 'src/core/repair.ts',
+    file: 'src/core/repair-diff.ts',
     target: "if (finding.kind === 'fail' && !regressedFailRules.has(finding.rule)) {",
     replacement: 'if (false) {',
   },
   {
     name: 'Break swapSatisfiesMirror off-by-1',
-    file: 'src/core/repair.ts',
+    file: 'src/core/repair-operations.ts',
     target: 'const reflected = 2 * gap + 1 - pos;',
     replacement: 'const reflected = 2 * gap - pos;',
   },
@@ -79,7 +79,7 @@ const mutations = [
   },
   {
     name: 'Ignore which marker was lost during replay',
-    file: 'src/core/repair.ts',
+    file: 'src/core/repair-diff.ts',
     target: 'const origin = finding.markerOrigin;',
     replacement: 'const origin = undefined;',
   },
