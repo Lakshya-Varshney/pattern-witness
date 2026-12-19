@@ -149,6 +149,72 @@ try {
   await page.getByRole('button', { name: 'Load JSON', exact: true }).click();
   assert.match(await page.locator('.json-error').innerText(), /Row 1 has unrecognized field "exactEdge"/);
   await page.keyboard.press('Escape');
+
+  const lineagePattern = {
+    width: '4',
+    marker: '',
+    direction: 'ltr',
+    confirmTurning: true,
+    rows: [
+      { text: 'inc 3sc', setup: 'uncounted' },
+      { text: '3sc dec', setup: 'uncounted' },
+      { text: '4sc', setup: 'uncounted' },
+    ],
+  };
+  await page.getByRole('button', { name: 'Import / export JSON' }).click();
+  await json.fill(JSON.stringify(lineagePattern));
+  await page.getByRole('button', { name: 'Load JSON', exact: true }).click();
+  await page.locator('#lineage-row-select').selectOption('3');
+  await page.locator('#lineage-output-input').fill('1');
+  await page.locator('#lineage-output-input').press('Enter');
+  const lineageResult = page.locator('[data-lineage-result]');
+  await lineageResult.waitFor();
+  assert.match(await lineageResult.innerText(), /traces back to foundation stitch 1/i);
+  assert.match(await lineageResult.innerText(), /2 sources/);
+  assert.match(await lineageResult.innerText(), /shared source \(2 paths\)/);
+  assert.match(await lineageResult.innerText(), /Path to row 2 input #1 \(dec #4\)/);
+  assert.match(await lineageResult.innerText(), /Path to row 2 input #2 \(dec #4\)/);
+  assert.equal(await lineageResult.locator('[data-lineage-row="1"] .lineage-step-btn').count(), 1);
+  assert.equal(await page.locator('[data-diagram-row="1"] .fabric-cell.lineage-hit').count(), 1);
+  await page.locator('[data-field="row-text"][data-index="1"]').fill('2sc');
+  assert.equal(await page.locator('[data-lineage-result]').count(), 0);
+  console.log('PASS: stitch lineage traces a decrease and shared increase to foundation stitch 1, and clears when invalidated');
+
+  const maxPattern = {
+    width: '200',
+    marker: '',
+    direction: 'ltr',
+    confirmTurning: true,
+    rows: Array.from({ length: 100 }, (_, i) => (
+      i === 1
+        ? { text: 'dec 197sc inc', edge: true, setup: 'uncounted' }
+        : { text: '200sc', setup: 'uncounted' }
+    )),
+  };
+  await page.getByRole('button', { name: 'Import / export JSON' }).click();
+  await json.fill(JSON.stringify(maxPattern));
+  const loadStart = Date.now();
+  await page.getByRole('button', { name: 'Load JSON', exact: true }).click();
+  await page.locator('[data-verdict-row="100"]').waitFor();
+  const maxFinding = page.locator('.finding-btn[data-row="2"][data-positions="199,200"]');
+  await maxFinding.waitFor();
+  const loadMs = Date.now() - loadStart;
+  assert.match(await page.locator('[data-verdict-row="2"]').innerText(), /200 output sts/);
+  const editStart = Date.now();
+  await rowText.fill('199sc');
+  await page.locator('.stopped-banner').waitFor();
+  assert.equal(await maxFinding.count(), 0);
+  const editMs = Date.now() - editStart;
+  const undoStart = Date.now();
+  await page.getByRole('button', { name: 'Undo', exact: true }).click();
+  await maxFinding.waitFor();
+  const undoMs = Date.now() - undoStart;
+  await maxFinding.click();
+  await page.locator('[data-diagram-row="2"] .fabric-cell.highlighted[data-positions="199,200"][data-instruction="1"]').waitFor();
+  assert.equal(await page.locator('[data-diagram-row="2"] .token-chip.highlighted').innerText(), 'dec');
+  console.log(`PASS: 100x200 max excerpt links row 2 dec at 199-200, stops on edit, and restores on undo (local load ${loadMs} ms, edit ${editMs} ms, undo ${undoMs} ms)`);
+
+  await demo('judge-switch-2-7');
   for (const [text, message] of [['', /at least one stitch operation/], ['dc', /unsupported/], ['201sc', /Repeat counts/], ['2 sc', /unsupported/]]) {
     await rowText.fill(text);
     assert.match(await page.locator('.stopped-banner').innerText(), message);
