@@ -213,5 +213,19 @@ describe('end-to-end judge workflow and rendered outputs', () => {
 
     const verdictHtml = renderVerdictsHtml(lossEx.pattern, report, null);
     expect(verdictHtml).toContain('Copy report');
+
+    // Cascading shift across 7 rows shows the truncation notice instead of silently dropping rows.
+    const cascade = {
+      width: '8',
+      marker: '7',
+      direction: 'ltr' as const,
+      confirmTurning: true,
+      rows: [
+        { text: 'inc 4sc inc 2sc', expected: '', replacement: '', mirror: false, edge: true, setup: 'uncounted' as const },
+        ...Array.from({ length: 6 }, () => ({ text: '10sc', expected: '', replacement: '', mirror: false, edge: false, setup: 'uncounted' as const })),
+      ],
+    };
+    const cascadeHtml = renderRepairHtml(checkPattern(cascade), 0, 'left', suggestRepair(cascade, 0, 'left'));
+    expect(cascadeHtml).toContain('and 2 more affected rows shifted downstream.');
   });
 });

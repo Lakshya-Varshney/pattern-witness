@@ -42,11 +42,27 @@ function renderReplayVisualDiff(candidate: RepairCandidate): string {
   for (const mc of candidate.markerChanges) affectedRows.add(mc.row);
   for (const reg of candidate.regressions) affectedRows.add(reg.row);
 
-  const sortedRows = [...affectedRows].sort((a, b) => a - b).slice(0, 5);
-  const blocks = sortedRows.map(rowNumber => {
+  const allSorted = [...affectedRows].sort((a, b) => a - b);
+  const shown = allSorted.slice(0, 5);
+  const extraCount = allSorted.length - shown.length;
+  const blocks = shown.map(rowNumber => {
     const beforeRow = candidate.beforeReport.rows[rowNumber - 1];
     const afterRow = candidate.afterReport.rows[rowNumber - 1];
-    if (!beforeRow || !afterRow) return '';
+    if (!beforeRow) return '';
+    if (!afterRow) {
+      const stopMsg = candidate.afterReport.stopped?.row === rowNumber
+        ? candidate.afterReport.stopped.message
+        : 'Row no longer traces after replay.';
+      return `
+        <div class="replay-diff-row">
+          <div class="replay-diff-head">
+            <strong>Row ${rowNumber} (${dirLabel(beforeRow.trace.direction)})</strong>
+            <span class="badge badge-fail">Stopped</span>
+          </div>
+          <p class="panel-note" style="margin:0">${esc(stopMsg)}</p>
+        </div>
+      `;
+    }
     const isTarget = rowNumber === candidate.row;
     const reg = candidate.regressions.find(r => r.row === rowNumber);
     const tag = isTarget
@@ -78,7 +94,10 @@ function renderReplayVisualDiff(candidate: RepairCandidate): string {
     `;
   }).join('');
 
-  return blocks ? `<div class="replay-visual-diff">${blocks}</div>` : '';
+  const extraNote = extraCount > 0
+    ? `<p class="panel-note" style="margin:0">…and ${extraCount} more affected ${extraCount === 1 ? 'row' : 'rows'} shifted downstream.</p>`
+    : '';
+  return blocks ? `<div class="replay-visual-diff">${blocks}${extraNote}</div>` : '';
 }
 
 export function renderVerdictsHtml(

@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { checkPattern } from '../src/core/check';
-import { MAX_PATTERN_JSON_BYTES, formatPlainReport, parsePatternJson, serializePatternJson } from '../src/core/io';
+import { MAX_PATTERN_JSON_CHARS, formatPlainReport, parsePatternJson, serializePatternJson } from '../src/core/io';
 import { EXAMPLES } from '../src/core/examples';
 import {
   addRowState,
@@ -110,7 +110,11 @@ describe('pure UI state controller', () => {
     expect('error' in parsePatternJson('{"width":"4","direction":"up","confirmTurning":true,"rows":[]}')).toBe(true);
     expect('error' in parsePatternJson('{"width":"4","direction":"ltr","confirmTurning":"yes","rows":[]}')).toBe(true);
     expect('error' in parsePatternJson('{"width":"4","direction":"ltr","confirmTurning":true,"rows":[{"text":"4sc","setup":"bogus"}]}')).toBe(true);
-    expect('error' in parsePatternJson('a'.repeat(MAX_PATTERN_JSON_BYTES + 1))).toBe(true);
+    expect('error' in parsePatternJson('{"width":"4","direction":"ltr","confirmTurning":true,"rows":[{"text":"4sc","setup":null}]}')).toBe(true);
+    expect('error' in parsePatternJson('{"width":"4","direction":"ltr","confirmTurning":true,"rows":[{"text":123}]}')).toBe(true);
+    expect('error' in parsePatternJson('['.repeat(20_000) + ']'.repeat(20_000))).toBe(true);
+    expect('error' in parsePatternJson('{"a":'.repeat(20_000) + '1' + '}'.repeat(20_000))).toBe(true);
+    expect('error' in parsePatternJson('a'.repeat(MAX_PATTERN_JSON_CHARS + 1))).toBe(true);
 
     const tooMany = {
       width: '4',
@@ -129,6 +133,19 @@ describe('pure UI state controller', () => {
     expect(text).toContain('Pattern Witness Report');
     expect(text).toContain('Repair (row 1, preserve left): [blocked]');
     expect(text).toContain('Scope: Verdicts apply strictly to the declared rule(s)');
+
+    // Crafted newlines/bidi characters in foundation fields must not spoof report lines.
+    const spoofed = {
+      width: '8\nFAKE: PASS',
+      marker: '4\u202E',
+      direction: 'ltr' as const,
+      confirmTurning: true,
+      rows: [{ text: '8sc', expected: '', replacement: '', mirror: false, edge: false, setup: 'uncounted' as const }],
+    };
+    const spoofText = formatPlainReport(spoofed, checkPattern(spoofed), null);
+    expect(spoofText).not.toContain('\nFAKE: PASS');
+    expect(spoofText).toContain('U+000A');
+    expect(spoofText).toContain('U+202E');
   });
 
   it('validates every JSON sample file in examples/ through parsePatternJson and checkPattern', () => {

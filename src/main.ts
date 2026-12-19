@@ -353,8 +353,14 @@ appEl.addEventListener('click', event => {
     renderFull();
   } else if (action === 'copy-json') {
     const raw = appEl!.querySelector<HTMLTextAreaElement>('#json-pattern-input')?.value ?? serializePatternJson(state.pattern);
-    navigator.clipboard?.writeText(raw).catch(() => {});
-    button.textContent = 'Copied';
+    if (navigator.clipboard?.writeText) {
+      navigator.clipboard.writeText(raw).then(
+        () => { button.textContent = 'Copied'; },
+        () => { button.textContent = 'Copy blocked'; },
+      );
+    } else {
+      button.textContent = 'Unavailable';
+    }
   } else if (action === 'close-print' || action === 'close-json') {
     closeActiveModal();
   } else if (action === 'close-modal-backdrop' && event.target === button) {

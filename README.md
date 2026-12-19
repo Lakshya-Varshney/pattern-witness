@@ -89,11 +89,11 @@ All results below were measured locally against this repository:
   | Omit turn reversal (`src/core/trace.ts`) | **Caught** (4/4 test files failed) |
   | Shift mirror reflection by 1 (`src/core/check.ts`) | **Caught** (4/4 test files failed) |
   | Check counts alone, ignore mirror failures (`src/core/check.ts`) | **Caught** (4/4 test files failed) |
-  | Retain gap after decrease crosses it (`src/core/trace.ts`) | **Caught** (2/4 test files failed) |
-  | Drop `fail → worse fail` downstream regression check (`src/core/repair.ts`) | **Caught** (3/4 test files failed) |
+  | Retain gap after decrease crosses it (`src/core/trace.ts`) | **Caught** (3/4 test files failed) |
+  | Drop `fail → worse fail` downstream regression check (`src/core/repair.ts`) | **Caught** (4/4 test files failed) |
   | Break `swapSatisfiesMirror` off-by-1 (`src/core/repair.ts`) | **Caught** (4/4 test files failed) |
-  | Allow exact-edge widening on width 1 (`src/core/check.ts`) | **Caught** (2/4 test files failed) |
-  | Allow non-ASCII BOM whitespace in `parseRow` (`src/core/parse.ts`) | **Caught** (1/4 test files failed) |
+  | Allow exact-edge widening on width 1 (`src/core/check.ts`) | **Caught** (3/4 test files failed) |
+  | Allow non-ASCII BOM whitespace in `parseRow` (`src/core/parse.ts`) | **Caught** (2/4 test files failed) |
 - **Scale & responsiveness check:** `suggestRepair` evaluates local `O(W)` mirror / `O(1)` exact-edge validity before running full downstream replay. Across adversarial `100`-row / `200`-stitch runs (`198→200`, `150→200` edge/mirror, `102→200` with 49 symmetric increase pairs), checks ran in **~25–102 ms** (down from **5.8 s** to **>55 s** before local pre-filtering; test gate is `< 500 ms`).
 - **Adversarial review & external differential fuzzing:** two independent subagent audits (plus a final targeted pass) verified fixes for `fail → worse fail` regressions, `100 × 200` replay speed, `partialFixes` wording (including **4,000** `mirror+edge` fuzz cases with 0 bugs), **9,000** brute-force differential repair checks (0 mismatches), **29/29** Unicode `Cc`/`Cf`/`Zs`/`Zl`/`Zp` characters plus `CGJ` (`U+034F`), `print.ts` notices, `main.ts` state sync, modal `Tab`/`Escape` focus trapping, and subpath hosting (`vite.config.ts` `base: './'`).
 - **Real browser verification (headless Chrome via Playwright against `dist/`):** verified initial 2 & 7 pass, live rule switch to exact-edge fail, manual edit to 3 & 7 with linked highlight, safe apply, 3-row blocked downstream marker loss with visual **Before / After** replay strips (`3` diff rows, `LOST` tag), **60s judge tour** buttons, **Copy report**, **Import / export JSON** (rejecting `__proto__` and loading a valid 2-row pattern), conflicting rules, `dc` and `201sc` rejections, printable sampler modal, `@media print` card isolation, `Tab`/`Escape` focus trap, subpath `/pattern-witness/` hosting, and zero horizontal overflow at `390px` — **0 console errors, 0 page errors**.

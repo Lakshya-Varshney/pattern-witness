@@ -1,6 +1,8 @@
-import { MAX_ROWS, emptyRow, type Direction, type PatternInput, type Setup, type Side } from '../core/model';
+import { MAX_ROWS, emptyRow, type Direction, type PatternInput, type Setup, type Side } from './model';
+import { formatToken } from './parse';
 
-export const MAX_PATTERN_JSON_BYTES = 262_144;
+export const MAX_PATTERN_JSON_CHARS = 262_144;
+const MAX_JSON_DEPTH = 32;
 
 const VALID_SETUP: ReadonlySet<string> = new Set(['none', 'uncounted', 'counted', 'unknown']);
 const FORBIDDEN_KEYS: ReadonlySet<string> = new Set(['__proto__', 'constructor', 'prototype']);
@@ -19,22 +21,44 @@ function asStringField(obj: Record<string, unknown>, key: string, fallback?: str
   return null;
 }
 
-function hasForbiddenOwnKey(value: unknown): boolean {
-  if (Array.isArray(value)) return value.some(hasForbiddenOwnKey);
-  if (!isPlainRecord(value)) return false;
-  for (const key of Object.keys(value)) {
-    if (FORBIDDEN_KEYS.has(key)) return true;
-    if (hasForbiddenOwnKey(value[key])) return true;
+/**
+ * Iteratively checks for forbidden prototype keys and caps nesting depth to prevent stack overflow.
+ */
+function inspectJsonStructure(root: unknown): string | null {
+  const stack: { value: unknown; depth: number }[] = [{ value: root, depth: 0 }];
+  while (stack.length) {
+    const { value, depth } = stack.pop()!;
+    if (depth > MAX_JSON_DEPTH) {
+      return `JSON nesting depth exceeds the maximum of ${MAX_JSON_DEPTH}.`;
+    }
+    if (Array.isArray(value)) {
+      for (const item of value) {
+        if (item !== null && typeof item === 'object') {
+          stack.push({ value: item, depth: depth + 1 });
+        }
+      }
+      continue;
+    }
+    if (!isPlainRecord(value)) continue;
+    for (const key of Object.keys(value)) {
+      if (FORBIDDEN_KEYS.has(key)) {
+        return 'Rejected JSON containing forbidden object keys.';
+      }
+      const next = value[key];
+      if (next !== null && typeof next === 'object') {
+        stack.push({ value: next, depth: depth + 1 });
+      }
+    }
   }
-  return false;
+  return null;
 }
 
 /**
  * Parses and strictly validates an imported JSON pattern without throwing or mutating prototypes.
  */
 export function parsePatternJson(raw: string): ImportResult {
-  if (raw.length > MAX_PATTERN_JSON_BYTES) {
-    return { error: `JSON input exceeds the ${MAX_PATTERN_JSON_BYTES.toLocaleString('en-US')}-character limit.` };
+  if (raw.length > MAX_PATTERN_JSON_CHARS) {
+    return { error: `JSON input exceeds the ${MAX_PATTERN_JSON_CHARS.toLocaleString('en-US')}-character limit.` };
   }
   if (!raw.trim()) {
     return { error: 'Paste or choose a JSON pattern first.' };
@@ -47,9 +71,8 @@ export function parsePatternJson(raw: string): ImportResult {
     return { error: `Invalid JSON: ${err instanceof Error ? err.message : 'syntax error'}.` };
   }
 
-  if (hasForbiddenOwnKey(parsed)) {
-    return { error: 'Rejected JSON containing forbidden object keys.' };
-  }
+  const structureError = inspectJsonStructure(parsed);
+  if (structureError) return { error: structureError };
   if (!isPlainRecord(parsed)) {
     return { error: 'Pattern JSON must be an object with width, direction, confirmTurning, and rows.' };
   }
@@ -80,8 +103,8 @@ export function parsePatternJson(raw: string): ImportResult {
   for (let i = 0; i < parsed.rows.length; i++) {
     const item = parsed.rows[i];
     if (!isPlainRecord(item)) return { error: `Row ${i + 1} must be an object.` };
-    const text = asStringField(item, 'text');
-    if (text === null) return { error: `Row ${i + 1} field "text" must be a string.` };
+    const text = item.text;
+    if (typeof text !== 'string') return { error: `Row ${i + 1} field "text" must be a string.` };
     const expected = asStringField(item, 'expected', '');
     if (expected === null) return { error: `Row ${i + 1} field "expected" must be a string or finite number.` };
     const replacement = asStringField(item, 'replacement', '');
@@ -92,7 +115,7 @@ export function parsePatternJson(raw: string): ImportResult {
     if (item.edge !== undefined && typeof item.edge !== 'boolean') {
       return { error: `Row ${i + 1} field "edge" must be a boolean.` };
     }
-    const setupVal = item.setup ?? 'none';
+    const setupVal = 'setup' in item ? item.setup : 'none';
     if (typeof setupVal !== 'string' || !VALID_SETUP.has(setupVal)) {
       return { error: `Row ${i + 1} field "setup" must be "none", "uncounted", "counted", or "unknown".` };
     }
@@ -127,17 +150,18 @@ export function formatPlainReport(
   report: import('./model').Report,
   repair: import('./repair').RepairResult | null,
 ): string {
+  const clean = (value: string) => formatToken(value);
   const lines: string[] = [
     'Pattern Witness Report',
-    `Foundation: ${pattern.width} stitches | Marker: ${pattern.marker.trim() || 'none'} | First direction: ${pattern.direction === 'ltr' ? 'L -> R' : 'R -> L'} | Turning chains confirmed uncounted: ${pattern.confirmTurning ? 'yes' : 'no'}`,
+    `Foundation: ${clean(pattern.width)} stitches | Marker: ${clean(pattern.marker.trim()) || 'none'} | First direction: ${pattern.direction === 'ltr' ? 'L -> R' : 'R -> L'} | Turning chains confirmed uncounted: ${pattern.confirmTurning ? 'yes' : 'no'}`,
   ];
   if (report.stopped) {
-    lines.push(`STOPPED at row ${report.stopped.row}: ${report.stopped.message}`);
+    lines.push(`STOPPED at row ${report.stopped.row}: ${clean(report.stopped.message)}`);
   }
   for (const row of report.rows) {
     const dir = row.trace.direction === 'ltr' ? 'L -> R' : 'R -> L';
     lines.push(
-      `Row ${row.number} (${dir}): "${pattern.rows[row.number - 1]?.text ?? ''}" | out=${row.trace.outputWidth} | gap=${row.trace.lostBy ? 'LOST' : (row.trace.outputGap ?? 'none')} | count=${row.checks.count.verdict} | mirror=${row.checks.mirror.verdict} | edge=${row.checks.edge.verdict}`,
+      `Row ${row.number} (${dir}): "${clean(pattern.rows[row.number - 1]?.text ?? '')}" | out=${row.trace.outputWidth} | gap=${row.trace.lostBy ? 'LOST' : (row.trace.outputGap ?? 'none')} | count=${row.checks.count.verdict} | mirror=${row.checks.mirror.verdict} | edge=${row.checks.edge.verdict}`,
     );
     for (const f of row.findings) {
       lines.push(`  - [${f.rule}/${f.kind}] ${f.message}`);
