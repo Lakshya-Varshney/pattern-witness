@@ -28,5 +28,11 @@ jobs:
       - name: Typecheck and build production bundle
         run: npm run build
 
+      - name: Install Playwright Chromium
+        run: npx playwright-core install --with-deps chromium
+
+      - name: Run production browser smoke check
+        run: npm run verify:browser
+
       - name: Run isolated mutation check
         run: npm run verify:mutations
