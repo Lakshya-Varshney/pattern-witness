@@ -1,6 +1,6 @@
-import type { PatternInput, Report, Side, Verdict } from '../core/model';
+import type { CheckedRow, PatternInput, Report, Side, Verdict } from '../core/model';
 import { formatToken } from '../core/parse';
-import type { RepairResult } from '../core/repair';
+import type { RepairCandidate, RepairResult } from '../core/repair';
 import type { Selection } from './diagram';
 import { dirLabel, esc } from './escape';
 
@@ -9,10 +9,83 @@ function badgeHtml(verdict: Verdict | 'loss' | 'blocked' | 'none', text?: string
   return `<span class="badge badge-${verdict}">${esc(label)}</span>`;
 }
 
+function renderMiniStrip(row: CheckedRow, highlightPos?: number, highlightKind?: 'from' | 'to' | 'loss'): string {
+  const ops = [...row.trace.operations].sort((a, b) => Math.min(...a.inputs) - Math.min(...b.inputs));
+  const gap = row.trace.inputGap;
+  let cells = '';
+  for (const op of ops) {
+    const sorted = [...op.inputs].sort((a, b) => a - b);
+    const minPos = sorted[0];
+    const maxPos = sorted[sorted.length - 1];
+    const isLostBy = row.trace.lostBy && minPos === Math.min(...row.trace.lostBy.inputs);
+    const cls = [
+      'mini-cell',
+      sorted.length === 2 ? 'span-2' : '',
+      op.stitch === 'inc' ? 'inc' : op.stitch === 'dec' ? 'dec' : '',
+      highlightPos !== undefined && sorted.includes(highlightPos) ? `mark-${highlightKind}` : '',
+      isLostBy ? 'mark-loss' : '',
+    ].filter(Boolean).join(' ');
+    const posLabel = sorted.length === 2 ? `${minPos}–${maxPos}` : `${minPos}`;
+    cells += `<span class="${cls}" title="Physical ${posLabel}: ${op.stitch}"><b>${posLabel}</b>${op.stitch}</span>`;
+    if (gap !== null && maxPos === gap) {
+      cells += `<span class="mini-gap" title="Input marker after stitch ${gap}">|${gap}</span>`;
+    }
+  }
+  const outLabel = row.trace.lostBy
+    ? `<span class="mini-lost">LOST</span>`
+    : `<span class="mini-out">out gap: ${row.trace.outputGap ?? 'none'}</span>`;
+  return `<div class="mini-strip">${cells}${outLabel}</div>`;
+}
+
+function renderReplayVisualDiff(candidate: RepairCandidate): string {
+  const affectedRows = new Set<number>([candidate.row]);
+  for (const mc of candidate.markerChanges) affectedRows.add(mc.row);
+  for (const reg of candidate.regressions) affectedRows.add(reg.row);
+
+  const sortedRows = [...affectedRows].sort((a, b) => a - b).slice(0, 5);
+  const blocks = sortedRows.map(rowNumber => {
+    const beforeRow = candidate.beforeReport.rows[rowNumber - 1];
+    const afterRow = candidate.afterReport.rows[rowNumber - 1];
+    if (!beforeRow || !afterRow) return '';
+    const isTarget = rowNumber === candidate.row;
+    const reg = candidate.regressions.find(r => r.row === rowNumber);
+    const tag = isTarget
+      ? 'Edited row'
+      : reg?.kind === 'loss'
+        ? 'Marker consumed'
+        : reg
+          ? `Regressed (${reg.rule})`
+          : 'Shifted marker';
+    const tagCls = reg ? 'badge-blocked' : isTarget ? 'badge-pass' : 'badge-none';
+
+    return `
+      <div class="replay-diff-row">
+        <div class="replay-diff-head">
+          <strong>Row ${rowNumber} (${dirLabel(beforeRow.trace.direction)})</strong>
+          <span class="badge ${tagCls}">${esc(tag)}</span>
+        </div>
+        <div class="replay-diff-pair">
+          <div class="replay-diff-lane">
+            <span class="lane-label">Before</span>
+            ${renderMiniStrip(beforeRow, isTarget ? candidate.move.fromPosition : undefined, 'from')}
+          </div>
+          <div class="replay-diff-lane">
+            <span class="lane-label">After</span>
+            ${renderMiniStrip(afterRow, isTarget ? candidate.move.toPosition : undefined, 'to')}
+          </div>
+        </div>
+      </div>
+    `;
+  }).join('');
+
+  return blocks ? `<div class="replay-visual-diff">${blocks}</div>` : '';
+}
+
 export function renderVerdictsHtml(
   pattern: PatternInput,
   report: Report,
   selection: Selection | null,
+  copyNotice = '',
 ): string {
   let stoppedHtml = '';
   if (report.stopped) {
@@ -113,7 +186,10 @@ export function renderVerdictsHtml(
     <div class="panel">
       <div class="panel-header">
         <h2 class="panel-title">Checks &amp; findings</h2>
-        <span class="panel-note" style="margin:0">Click a finding to highlight its stitch</span>
+        <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
+          <span class="panel-note" style="margin:0">Click a finding to highlight its stitch</span>
+          <button type="button" class="btn btn-small" data-action="copy-report">${copyNotice ? esc(copyNotice) : 'Copy report'}</button>
+        </div>
       </div>
       ${stoppedHtml}
       <div class="verdict-summary-grid">${rowsHtml}</div>
@@ -177,6 +253,7 @@ export function renderRepairHtml(
             ${esc(c.proposedText)}
           </div>
         </div>
+        ${renderReplayVisualDiff(c)}
         ${regressionItems.length ? `<div><strong>Downstream consequences:</strong><ul class="replay-list">${regressionItems.join('')}</ul></div>` : ''}
         ${markerItems.length ? `<div style="margin-top:8px"><strong>Marker shifts across replay:</strong><ul class="replay-list">${markerItems.join('')}</ul></div>` : ''}
         ${checkItems.length ? `<div style="margin-top:8px"><strong>Verdict changes across replay:</strong><ul class="replay-list">${checkItems.join('')}</ul></div>` : ''}

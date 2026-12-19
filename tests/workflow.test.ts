@@ -197,4 +197,21 @@ describe('end-to-end judge workflow and rendered outputs', () => {
     expect(printHtml).not.toContain('\u202E');
     expect(printHtml).toContain('U+202E');
   });
+
+  it('renders visual before/after replay strips highlighting shifted gaps and marker loss', () => {
+    const lossEx = EXAMPLES.find(e => e.id === 'downstream-marker-loss')!;
+    const report = checkPattern(lossEx.pattern);
+    const repair = suggestRepair(lossEx.pattern, 0, 'left');
+    const html = renderRepairHtml(report, 0, 'left', repair);
+
+    expect(html).toContain('replay-visual-diff');
+    expect(html).toContain('Marker consumed');
+    expect(html).toContain('mini-lost');
+    expect(html).toContain('mark-loss');
+    expect(html).toContain('out gap: 8');
+    expect(html).toContain('out gap: 7');
+
+    const verdictHtml = renderVerdictsHtml(lossEx.pattern, report, null);
+    expect(verdictHtml).toContain('Copy report');
+  });
 });

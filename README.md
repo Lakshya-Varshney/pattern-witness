@@ -17,6 +17,9 @@ npm install
 # Run the entire test suite (single command)
 npm test
 
+# Run the isolated 8-mutation suite (copies src/tests to temp dir; never edits repo)
+npm run verify:mutations
+
 # Start the local development server
 npm run dev
 
@@ -29,19 +32,20 @@ npm run preview
 
 ## One-Minute Judge Demo
 
+Use the **60s judge tour** pill bar at the top of the app (or the **Example** dropdown) to jump directly between the four key rubric states:
+
 1. **Open the built app** (`npm run preview` → open the printed local URL). It starts on an **8-stitch foundation** with a marker after stitch **4**, left-to-right row `sc inc 4sc inc sc` (**increases at physical 2 and 7**, **output count 10**), **Mirror shaping** ON.
    - Expected verdict: **Count: PASS (10)**, **Mirror shaping: PASS** (*"Increases mirror around the marker."*), **Exact-edge: UNCHECKED**.
 2. **Switch the declared rule** on the unchanged row: uncheck **Mirror shaping** and check **Exact-edge widening**.
    - Verdict changes immediately to **Exact-edge: FAIL** (*"Use an increase at each edge and single crochet everywhere between."*) while **Count remains 10 (PASS)**. Repair replay reports **No single-move fix** because both increases sit one stitch inward.
 3. **Edit and link a finding**: turn **Mirror shaping** back on, uncheck **Exact-edge widening**, and edit the row to `2sc inc 3sc inc sc` (increases at 3 and 7, still 10 outputs). Click the failing **mirror** finding to highlight physical stitch **#7** in the fixed left-to-right fabric diagram and the matching `inc` token in working order simultaneously.
-4. **Apply a verified safe repair**: keep **Preserve side: Left side**. Repair replay proposes moving the increase from physical stitch **7 → 6** (`2sc inc 2sc inc 2sc`). Click **Apply verified repair** (explicit user action); mirror shaping flips to **PASS**.
-5. **Inspect a blocked downstream regression (3 rows)**: select **"Blocked repair: downstream marker loss (3 rows)"** from the Example dropdown.
+4. **Apply a verified safe repair**: keep **Preserve side: Left side**. Repair replay displays the **Before / After** mini stitch strip moving physical stitch **7 → 6** (`2sc inc 2sc inc 2sc`). Click **Apply verified repair** (explicit user action); mirror shaping flips to **PASS**.
+5. **Inspect a blocked downstream regression (3 rows)**: click **"3. Blocked marker loss (3 rows)"**.
    - Row 1 (`inc 3sc inc 3sc`, gap 6, exact-edge) would pass locally by moving increase **5 → 8** (`inc 6sc inc`).
-   - Replaying from the foundation shifts Row 1's output gap from **8 → 7**.
-   - Row 2's decrease (`2sc dec 6sc`, worked R → L over physical stitches **7–8**) now **consumes the marker**.
+   - Visual **Before / After** replay strips show Row 1's output gap shifting **8 → 7**, Row 2's decrease (`2sc dec 6sc`, worked R → L over physical stitches **7–8**) consuming the marker (highlighted **LOST**), and Row 3 losing its marker completely.
    - Row 2's mirror verdict changes **fail → unavailable**, Row 3's changes **pass → unavailable**, and **Apply blocked** stays disabled.
-6. **Inspect conflicting rules & invalid input**: select **"No single fix: conflicting mirror & edge rules"** (width 8, gap 3, `inc 5sc inc sc` — moving 7 → 6 fixes mirror while 7 → 8 fixes exact-edge), **"Bad input: unsupported stitch token (dc)"**, and **"Bad input: oversized repeat (201sc)"**.
-7. **Open the printable card**: click **Print sampler card** to view plain US single-crochet instructions through the first failing row alongside the uncounted turning-chain convention. When a candidate repair exists, original and proposed cards appear side by side (marked *verified safe* or *BLOCKED*).
+6. **Inspect conflicting rules, invalid inputs, & JSON import**: click **"4. Conflicting rules (gap 3)"** (width 8, gap 3, `inc 5sc inc sc` — moving 7 → 6 fixes mirror while 7 → 8 fixes exact-edge), try **"Bad input: unsupported stitch token (dc)"** and **"Bad input: oversized repeat (201sc)"**, or click **Import / export JSON** to paste any hostile/malformed JSON input (or load a file from `examples/`).
+7. **Copy report or print sampler card**: click **Copy report** for a scoped plain-text verdict summary, or **Print sampler card** for plain US single-crochet instructions through the first failing row alongside the uncounted turning-chain convention. When a candidate repair exists, original and proposed cards appear side by side (marked *verified safe* or *BLOCKED*).
 
 ## Notation & Input Limits
 
@@ -75,29 +79,26 @@ npm run preview
 
 All results below were measured locally against this repository:
 
-- **Single-command test suite (`npm test`):** **3 test files, 41 passed (41)** in ~1.2 s (`tests/checker.test.ts`: 29, `tests/workflow.test.ts`: 8, `tests/properties.test.ts`: 4).
+- **Single-command test suite (`npm test`):** **4 test files, 50 passed (50)** in ~4.2 s (`tests/checker.test.ts`: 29, `tests/workflow.test.ts`: 9, `tests/properties.test.ts`: 6, `tests/state.test.ts`: 6).
 - **Exhaustive small-row comparison:** `tests/properties.test.ts` enumerates every legal one-row sequence of `sc`/`inc`/`dec` for widths **1–6** (`2 + 5 + 12 + 29 + 70 + 169 = 287` sequences), across both directions (`ltr`, `rtl`) and every interior gap plus no marker — **3,056 total checks** matching `tests/reference.ts` on output width, carried gap, marker loss, physical input positions, mirror verdict, and exact-edge verdict.
+- **Seeded multi-row & repair differential oracles (run on every `npm test`):** `tests/properties.test.ts` also runs **400 deterministic seeded multi-row patterns** (2–5 rows, widths 2–12, alternating turns, random marker loss and replacement markers) against the independent `simulatePattern` token-strip oracle, plus **200 deterministic seeded multi-row repair patterns** against a full brute-force `checkPattern` oracle over every allowed `inc ↔ sc` swap.
+- **Pure UI state & strict JSON import tests (`tests/state.test.ts`):** exercises `createInitialState`, `loadExampleState`, `resetExampleState`, `startNewSwatchState`, `addRowState`, `removeRowState`, `moveRowState`, `selectStitchState`, `applyRepairState`, transient error clamping, `formatPlainReport`, strict JSON validation (rejecting `__proto__`, oversized payloads, bad types/setups/directions), and every sample file under `examples/`.
+- **Reproducible mutation check (`npm run verify:mutations`):** **8/8 mutations caught** in an isolated temporary copy (never mutating the working tree):
+  | Injected defect | Result |
+  |---|---|
+  | Omit turn reversal (`src/core/trace.ts`) | **Caught** (4/4 test files failed) |
+  | Shift mirror reflection by 1 (`src/core/check.ts`) | **Caught** (4/4 test files failed) |
+  | Check counts alone, ignore mirror failures (`src/core/check.ts`) | **Caught** (4/4 test files failed) |
+  | Retain gap after decrease crosses it (`src/core/trace.ts`) | **Caught** (2/4 test files failed) |
+  | Drop `fail → worse fail` downstream regression check (`src/core/repair.ts`) | **Caught** (3/4 test files failed) |
+  | Break `swapSatisfiesMirror` off-by-1 (`src/core/repair.ts`) | **Caught** (4/4 test files failed) |
+  | Allow exact-edge widening on width 1 (`src/core/check.ts`) | **Caught** (2/4 test files failed) |
+  | Allow non-ASCII BOM whitespace in `parseRow` (`src/core/parse.ts`) | **Caught** (1/4 test files failed) |
 - **Scale & responsiveness check:** `suggestRepair` evaluates local `O(W)` mirror / `O(1)` exact-edge validity before running full downstream replay. Across adversarial `100`-row / `200`-stitch runs (`198→200`, `150→200` edge/mirror, `102→200` with 49 symmetric increase pairs), checks ran in **~25–102 ms** (down from **5.8 s** to **>55 s** before local pre-filtering; test gate is `< 500 ms`).
-- **Deliberate bug-injection checks (6/6 caught, run one at a time against a clean checkout clone):**
-  | Injected defect | Result | Example failing test(s) |
-  |---|---|---|
-  | Omit turn reversal (`src/core/trace.ts`) | **Caught** (3/3 test files failed) | `traces off-center marker across turn (width 7, gap 4)`, `tracks physical stitch positions accurately on right-to-left row` |
-  | Shift mirror distance by 1 (`src/core/check.ts`) | **Caught** (3/3 test files failed) | `fails mirror shaping on unmatched decrease even without expected count`, `generates no candidate when local mirror and edge rules conflict` |
-  | Check counts alone, ignore mirror mismatches (`src/core/check.ts`) | **Caught** (3/3 test files failed) | `passes symmetric 3 & 6 and fails shifted 3 & 7 with same output count 10`, `blocks locally valid edit that breaks the next row mirror check` |
-  | Retain gap after decrease crosses it (`src/core/trace.ts`) | **Caught** (2/3 test files failed) | `blocks repair that causes downstream marker loss across three rows`, `requires replacement marker after decrease consumes gap and resumes checking after`, exhaustive equivalence test |
-  | Drop `fail → worse fail` downstream regression check (`src/core/repair.ts`) | **Caught** (3/3 test files failed) | `blocks repair when an already-failing downstream row gains new fail findings`, multi-row repair property test |
-  | Break `swapSatisfiesMirror` off-by-1 (`src/core/repair.ts`) | **Caught** (2/3 test files failed) | `generates no candidate when local mirror and edge rules conflict`, `tracks physical stitch positions accurately on right-to-left row` |
-- **Two-round adversarial review & differential fuzzing:** two independent subagent audits (a Precision-track rubric review and a randomized multi-row fuzz audit, re-run after fixes) caught and verified fixes for:
-  - Downstream `fail → worse fail` repairs gaining new failure findings on an already-failing row (now blocked in `src/core/repair.ts` and surfaced in `src/ui/results.ts`).
-  - `O(R · W³)` synchronous replay slowdown at `100 × 200` bounds (now filtered locally before full replay).
-  - Differential fuzz verification on **9,000 randomized/mutation multi-row cases** (`3,000` + `6,000`) comparing `swapSatisfiesMirror`, `swapSatisfiesEdge`, and early-return `safe` against brute-force `checkPattern`: **0 mismatches**.
-  - Contradictory repair conflict messages (`expected` count mismatch, single partial move, and partial move breaking a rule that already passes).
-  - Strict ASCII whitespace parsing with Unicode property `formatToken` (`U+XXXX` for control, bidi, joiner, and non-ASCII space characters across `parse.ts`, `results.ts`, and `print.ts`).
-  - `print.ts` notices for row 2+ `stopped` errors, per-row `replacement` markers, missing-marker warnings, and matched row ranges on blocked comparisons.
-  - `main.ts` / `styles.css` / `vite.config.ts` polish (`Custom edit` dropdown option, `Reset example` remembering the last loaded preset, `repairRowIndex` & `.active-row` sync, `Escape` closing the print modal with focus return, `New swatch` starter action, 390px mobile overflow fix, and `base: './'` relative build asset URLs).
-- **Real browser verification (headless Chrome via Playwright against `dist/`):** verified initial 2 & 7 pass, live rule switch to exact-edge fail, manual edit to 3 & 7 with linked finding/cell/token highlight, explicit apply of safe repair, 3-row blocked downstream marker loss (`8 → 7`, Row 2 & Row 3 `unavailable`, Apply disabled), conflicting local rules, `dc` and `201sc` rejections, `New swatch`, row reorder/delete state sync, printable sampler modal, `@media print` card isolation, `Escape` modal close + focus restore, and zero horizontal overflow at `390px` — **0 console errors, 0 page errors**.
+- **Adversarial review & external differential fuzzing:** two independent subagent audits (plus a final targeted pass) verified fixes for `fail → worse fail` regressions, `100 × 200` replay speed, `partialFixes` wording (including **4,000** `mirror+edge` fuzz cases with 0 bugs), **9,000** brute-force differential repair checks (0 mismatches), **29/29** Unicode `Cc`/`Cf`/`Zs`/`Zl`/`Zp` characters plus `CGJ` (`U+034F`), `print.ts` notices, `main.ts` state sync, modal `Tab`/`Escape` focus trapping, and subpath hosting (`vite.config.ts` `base: './'`).
+- **Real browser verification (headless Chrome via Playwright against `dist/`):** verified initial 2 & 7 pass, live rule switch to exact-edge fail, manual edit to 3 & 7 with linked highlight, safe apply, 3-row blocked downstream marker loss with visual **Before / After** replay strips (`3` diff rows, `LOST` tag), **60s judge tour** buttons, **Copy report**, **Import / export JSON** (rejecting `__proto__` and loading a valid 2-row pattern), conflicting rules, `dc` and `201sc` rejections, printable sampler modal, `@media print` card isolation, `Tab`/`Escape` focus trap, subpath `/pattern-witness/` hosting, and zero horizontal overflow at `390px` — **0 console errors, 0 page errors**.
 
-*Note: the mutation-check and Playwright scripts were run outside the repository during development and are not committed here; `npm test` reproduces the full 41-test suite directly.*
+*Note: the Playwright browser scripts were run outside the repository during development and are not committed here; `npm test` and `npm run verify:mutations` reproduce the full 50-test suite and 8-mutation check directly.*
 
 ## Covered & Unsupported Cases
 
@@ -145,23 +146,29 @@ src/
     trace.ts                Physical stitch tracing and marker propagation
     check.ts                Count, mirror shaping, and exact-edge evaluators
     repair.ts               Single-swap generator and full-excerpt replay diff
+    io.ts                   Strict JSON import/export and plain-text report formatter
     examples.ts             Curated examples with provenance tags
-  ui/                       Browser rendering modules
+  ui/                       Browser rendering and pure state controller
+    state.ts                DOM-independent app state transitions
     editor.ts               Foundation settings and row editor
     diagram.ts              Fixed-order fabric diagram and written token strip
-    results.ts              Verdicts, findings list, and repair replay view
+    results.ts              Verdicts, findings, visual Before/After replay diff
     print.ts                Printable US-terms sampler cards
     escape.ts               HTML escaping and direction formatting
-  main.ts                   State wiring and event handlers
+  main.ts                   Event wiring, modals, and clipboard actions
   styles.css                Screen and @media print layouts
+examples/                   Importable sample JSON fixtures
+scripts/
+  mutation-check.mjs        Isolated 8-mutation test runner (npm run verify:mutations)
 tests/
   fixtures/reviewed.ts      Hand-traced multi-row and edge fixtures
-  reference.ts              Independent token-strip small-row simulator
+  reference.ts              Independent 1-row and multi-row token-strip simulator
   checker.test.ts           Fixtures, rule-switching, marker loss, bad input
-  properties.test.ts        3,056 exhaustive small-row checks + repair invariants
-  workflow.test.ts          Rule switching, highlight sync, cards, XSS escaping
+  properties.test.ts        3,056 exhaustive + 400 multi-row + 200 repair oracle checks
+  state.test.ts             Pure UI state transitions, JSON import/export, examples/
+  workflow.test.ts          Rule switching, highlight sync, replay diff, cards, XSS
 ```
 
 ## AI Assistance Disclosure
 
-Built using AI coding assistance (**Antigravity** / **Gemini Helium (High)**) during the Code Olympics Winter 2026 build window. AI assistance was used to implement `src/core/repair.ts`, `src/core/examples.ts`, the browser UI (`index.html`, `src/styles.css`, `src/ui/*`, `src/main.ts`), the test suite (`tests/*`), this `README.md`, and automated browser/mutation/fuzz verification scripts (including two adversarial review subagents that caught the `fail → worse fail`, `100 × 200` performance, `print.ts`, BOM parsing, and `main.ts` state-sync issues fixed in this repo). The project blueprint and research notes (`pattern-witness-structure.md`, `pattern-witness-research.md`) and initial core scaffolding (`src/core/model.ts`, `parse.ts`, `trace.ts`, `check.ts`, `package.json`, `tsconfig.json`) were present in the repository at the start of the session; a TypeScript narrowing fix was applied to `src/core/check.ts` and strict ASCII whitespace parsing was applied to `src/core/parse.ts`. All reported test counts, timings, and browser checks were executed directly against the code in this repository.
+Built using AI coding assistance (**Antigravity** / **Gemini Helium (High / XHigh)**) during the Code Olympics Winter 2026 build window. AI assistance was used to implement `src/core/repair.ts`, `src/core/io.ts`, `src/core/examples.ts`, the browser UI and pure state controller (`vite.config.ts`, `index.html`, `src/styles.css`, `src/ui/*`, `src/main.ts`), `examples/*.json`, `scripts/mutation-check.mjs`, the test suite (`tests/*`), this `README.md`, and automated browser/mutation/fuzz verification scripts (including multi-round adversarial review subagents that surfaced and verified fixes for `fail → worse fail`, `100 × 200` performance, `print.ts`, Unicode formatting, `main.ts` state sync, and modal focus trapping). The project blueprint and research notes (`pattern-witness-structure.md`, `pattern-witness-research.md`) and initial core scaffolding (`src/core/model.ts`, `parse.ts`, `trace.ts`, `check.ts`, `package.json`, `tsconfig.json`) were present in the repository at the start of the session; a TypeScript narrowing fix was applied to `src/core/check.ts` and strict ASCII whitespace parsing plus Unicode property formatting were applied to `src/core/parse.ts`. All reported test counts, timings, mutation results, and browser checks were executed directly against the code in this repository.
