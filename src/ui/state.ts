@@ -234,6 +234,17 @@ export function setRowField(
   return { ...state, ...pushHistory(state), exampleId: '', pattern, activeRowIndex, repairRowIndex, selection: null, copyNotice: '' };
 }
 
+export function switchPlacementRuleState(state: AppState, index: number, rule: 'mirror' | 'edge'): AppState {
+  if (!state.pattern.rows[index]) return state;
+  const pattern = clonePattern(state.pattern);
+  pattern.rows[index].mirror = rule === 'mirror';
+  pattern.rows[index].edge = rule === 'edge';
+  return {
+    ...state, ...pushHistory(state), exampleId: '', pattern, selection: null, copyNotice: '',
+    activeRowIndex: index, repairRowIndex: index,
+  };
+}
+
 export function addRowState(state: AppState): AppState {
   if (state.pattern.rows.length >= MAX_ROWS) return state;
   const pattern = clonePattern(state.pattern);

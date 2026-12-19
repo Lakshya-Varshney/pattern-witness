@@ -19,6 +19,7 @@ import {
   setFoundationField,
   setRowField,
   startNewSwatchState,
+  switchPlacementRuleState,
   undoState,
 } from '../src/ui/state';
 
@@ -28,13 +29,13 @@ describe('pure UI state controller', () => {
     expect(s.exampleId).toBe('judge-switch-2-7');
     expect(evaluateState(s).report.rows[0].checks.mirror.verdict).toBe('pass');
 
-    s = setRowField(s, 0, 'mirror', false);
-    s = setRowField(s, 0, 'edge', true);
+    s = switchPlacementRuleState(s, 0, 'edge');
     expect(s.exampleId).toBe('');
     const edgeEval = evaluateState(s);
     expect(edgeEval.report.rows[0].checks.count.verdict).toBe('pass');
     expect(edgeEval.report.rows[0].checks.edge.verdict).toBe('fail');
     expect(edgeEval.repair?.status).toBe('none');
+    expect(evaluateState(undoState(s)).report.rows[0].checks.mirror.verdict).toBe('pass');
 
     // Switch to another preset, edit it, and confirm reset restores that preset instead of initial.
     s = loadExampleState(s, 'downstream-marker-loss');
@@ -163,6 +164,17 @@ describe('pure UI state controller', () => {
     expect(nbspText).not.toContain('Marker: none');
   });
 
+  it('rejects misspelled JSON rules instead of leaving the requested check unchecked', () => {
+    const base = { width: '4', direction: 'ltr', confirmTurning: true };
+    const input = { ...base, rows: [{ text: '4sc', exactEdge: true }] };
+    expect(parsePatternJson(JSON.stringify(input))).toEqual({ error: 'Row 1 has unrecognized field "exactEdge".' });
+    expect(parsePatternJson(JSON.stringify({ ...base, rows: [], markers: '2' })))
+      .toEqual({ error: 'Unrecognized pattern field "markers".' });
+    const duplicate = '{"width":"4","direction":"ltr","confirmTurning":true,"rows":[{"text":"4sc","edge":true,"ed\\u0067e":false}]}';
+    expect(parsePatternJson(duplicate)).toEqual({ error: 'Duplicate JSON field "edge".' });
+    expect('pattern' in parsePatternJson(JSON.stringify({ ...base, rows: [{ text: '"edge":{[]}' }, { text: '4sc' }] }))).toBe(true);
+  });
+
   it('supports undo/redo history and shareable URL-hash round-trip safely', () => {
     let s = loadExampleState(createInitialState(), 'eight-stitch-safe-repair');
     const origText = s.pattern.rows[0].text;
@@ -184,8 +196,10 @@ describe('pure UI state controller', () => {
 
     // URL hash encoding/decoding round-trips UTF-8 safely and rejects bad hashes.
     const encoded = encodePatternHash(EXAMPLES[0].pattern);
-    expect(encoded.startsWith('#pattern=')).toBe(true);
-    const decoded = decodePatternHash(encoded);
+    expect('hash' in encoded).toBe(true);
+    if (!('hash' in encoded)) throw Error(encoded.error);
+    expect(encoded.hash.startsWith('#pattern=')).toBe(true);
+    const decoded = decodePatternHash(encoded.hash);
     expect(decoded && 'pattern' in decoded).toBe(true);
     if (decoded && 'pattern' in decoded) {
       expect(decoded.pattern.width).toBe(EXAMPLES[0].pattern.width);
@@ -197,6 +211,14 @@ describe('pure UI state controller', () => {
     expect(decodePatternHash('#other=1')).toBeNull();
     expect(decodePatternHash('#pattern=!!!bad!!!')).toEqual({ error: 'Shared link contains invalid base64url characters.' });
     expect(decodePatternHash(`#pattern=${'A'.repeat(70_000)}`)).toEqual({ error: 'Shared link payload exceeds the maximum allowed URL length.' });
+  });
+
+  it('refuses to generate a workspace link that its decoder would reject for size', () => {
+    const base = EXAMPLES[0].pattern;
+    const row = { ...base.rows[0], text: '10sc' + ' '.repeat(4092), expected: '10', mirror: false };
+    const pattern = { ...base, width: '10', rows: Array.from({ length: 20 }, () => row) };
+    expect(checkPattern(pattern).rows).toHaveLength(20);
+    expect(encodePatternHash(pattern)).toEqual({ error: 'This pattern exceeds the share-link size limit. Use JSON to share it.' });
   });
 
   it('validates every JSON sample file in examples/ through parsePatternJson and checkPattern', () => {

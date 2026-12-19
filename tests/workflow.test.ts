@@ -92,6 +92,27 @@ describe('end-to-end judge workflow and rendered outputs', () => {
     }
   });
 
+  it('prints a later decrease correction even when an earlier row has an unrelated failure', () => {
+    const excerpt = clonePattern(EXAMPLES.find(e => e.id === 'dec-shift-repair')!.pattern);
+    const narrowing = excerpt.rows[0];
+    excerpt.direction = 'rtl';
+    excerpt.rows = [
+      { ...narrowing, text: `${excerpt.width}sc`, expected: '1', edgeDec: false },
+      narrowing,
+    ];
+    const report = checkPattern(excerpt);
+    const repair = suggestRepair(excerpt, 1, 'left');
+    expect(report.rows[0].checks.count.verdict).toBe('fail');
+    expect(repair.status).toBe('safe');
+    const [original, corrected] = renderPrintCardsHtml(excerpt, report, repair).split('Corrected sampler');
+    expect(original).toContain('Through row 2');
+    expect(original).toContain(narrowing.text);
+    expect(corrected).toContain('Move decrease from physical');
+    expect(corrected).toContain('Row 2 (left to right)');
+    expect(corrected).toContain(repair.candidate!.proposedText);
+    expect(renderRepairHtml(report, 1, 'left', repair)).toContain('Row 2 exact-edge narrowing');
+  });
+
   it('escapes HTML characters inside malformed tokens', () => {
     const bad = clonePattern(EXAMPLES[0].pattern);
     bad.rows[0].text = '<script>alert(1)</script>';

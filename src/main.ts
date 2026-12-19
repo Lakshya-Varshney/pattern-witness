@@ -21,6 +21,7 @@ import {
   setFoundationField,
   setRowField,
   startNewSwatchState,
+  switchPlacementRuleState,
   undoState,
 } from './ui/state';
 
@@ -140,9 +141,9 @@ function renderModals(report: ReturnType<typeof evaluateState>['report'], repair
               </label>
               <button type="button" class="btn btn-small" data-action="download-json">Download .json</button>
               <button type="button" class="btn btn-small" data-action="copy-json">Copy JSON</button>
-              <button type="button" class="btn btn-small" data-action="copy-share-link">Copy share link</button>
+              <button type="button" class="btn btn-small" data-action="copy-share-link">Copy workspace link</button>
             </div>
-            <span class="panel-note" style="margin:0">Runs locally in browser memory only.</span>
+          <span class="panel-note" role="status" data-share-status style="margin:0"></span>
           </div>
         </div>
       </div>
@@ -356,14 +357,10 @@ appEl.addEventListener('click', event => {
   } else if (action === 'switch-rule') {
     const idx = Number(button.dataset.index);
     const to = button.dataset.to;
-    if (to === 'edge') {
-      state = setRowField(state, idx, 'mirror', false);
-      state = setRowField(state, idx, 'edge', true);
-    } else if (to === 'mirror') {
-      state = setRowField(state, idx, 'edge', false);
-      state = setRowField(state, idx, 'mirror', true);
-    }
+    if (to !== 'edge' && to !== 'mirror') return;
+    state = switchPlacementRuleState(state, idx, to);
     renderFull();
+    appEl!.querySelector<HTMLButtonElement>(`[data-action="switch-rule"][data-index="${idx}"]`)?.focus({ preventScroll: true });
   } else if (action === 'add-row') {
     state = addRowState(state);
     renderFull();
@@ -385,6 +382,15 @@ appEl.addEventListener('click', event => {
     const instruction = button.dataset.instruction ? Number(button.dataset.instruction) : undefined;
     state = selectStitchState(state, { row, positions, instruction, findingIndex: fi, source: 'finding' });
     renderOutputsOnly();
+    appEl!.querySelector<HTMLButtonElement>(`[data-action="select-finding"][data-row="${row}"][data-finding-index="${fi}"]`)?.focus({ preventScroll: true });
+    const cell = appEl!.querySelector<HTMLElement>(`[data-diagram-row="${row}"] .fabric-cell.highlighted`);
+    const strip = cell?.closest<HTMLElement>('.diagram-scroll');
+    if (cell && strip) {
+      const left = cell.getBoundingClientRect().left - strip.getBoundingClientRect().left;
+      if (left < 0 || left + cell.offsetWidth > strip.clientWidth) {
+        strip.scrollLeft += left - (strip.clientWidth - cell.offsetWidth) / 2;
+      }
+    }
   } else if (action === 'select-cell' || action === 'select-token') {
     const row = Number(button.dataset.row);
     const instruction = Number(button.dataset.instruction);
@@ -451,7 +457,14 @@ appEl.addEventListener('click', event => {
     link.remove();
     URL.revokeObjectURL(url);
   } else if (action === 'copy-share-link') {
-    const shareHash = encodePatternHash(state.pattern);
+    const result = encodePatternHash(state.pattern);
+    const status = appEl!.querySelector('[data-share-status]');
+    if ('error' in result) {
+      if (status) status.textContent = result.error;
+      return;
+    }
+    if (status) status.textContent = '';
+    const shareHash = result.hash;
     const shareUrl = `${window.location.origin}${window.location.pathname}${shareHash}`;
     window.history.replaceState(null, '', shareHash);
     if (navigator.clipboard?.writeText) {

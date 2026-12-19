@@ -59,7 +59,8 @@ function renderCard(
     const replaceNote = input?.replacement.trim()
       ? `Place replacement marker after stitch ${esc(input.replacement.trim())} before working. `
       : '';
-    const gapText = row.trace.lostBy && row.trace.outputGaps.length === 0
+    const turningNote = input?.setup === 'uncounted' ? 'Work the uncounted turning chain. ' : '';
+    const gapText = row.trace.lostGaps.length > 0 && row.trace.outputGaps.length === 0
       ? 'marker consumed by decrease'
       : row.trace.outputGaps.length === 0
         ? 'no marker'
@@ -70,7 +71,7 @@ function renderCard(
     return `
       <li>
         <strong>Row ${row.number} (${dirWords(row.trace.direction)}):</strong>
-        ${replaceNote}<code>${esc(input?.text ?? '')}</code>
+        ${replaceNote}${turningNote}<code>${esc(input?.text ?? '')}</code>
         — ${esc(expandPlainUs(row))}
         (${row.trace.outputWidth} sts out; ${gapText}).${mirrorWarn}
       </li>
@@ -106,9 +107,10 @@ export function renderPrintCardsHtml(
   }
 
   let throughIndex = firstFailingIndex(report);
-  if (repair?.candidate?.regressions.length) {
-    const affectedIndex = repair.candidate.regressions[0].row - 1;
-    throughIndex = Math.max(throughIndex, Math.min(affectedIndex, report.rows.length - 1));
+  const candidate = repair?.candidate;
+  if (candidate) {
+    const affectedRow = candidate.regressions[0]?.row ?? candidate.row;
+    throughIndex = Math.max(throughIndex, Math.min(affectedRow - 1, report.rows.length - 1));
   }
 
   const cards: string[] = [
@@ -121,17 +123,21 @@ export function renderPrintCardsHtml(
     ),
   ];
 
-  if (repair?.candidate) {
+  if (repair && candidate) {
     const label = repair.canApply
       ? 'Corrected sampler (verified safe in replay)'
       : 'Candidate preview (BLOCKED — do not apply)';
-    const afterThrough = Math.min(throughIndex, repair.candidate.afterReport.rows.length - 1);
+    const afterThrough = Math.min(throughIndex, candidate.afterReport.rows.length - 1);
+    const { kind, fromPosition, toPosition } = candidate.move;
+    const moveLabel = kind === 'dec'
+      ? `Move decrease from physical ${fromPosition}–${fromPosition + 1} to ${toPosition}–${toPosition + 1}`
+      : `Move increase from physical ${fromPosition} to ${toPosition}`;
     cards.push(
       renderCard(
         label,
-        `Move increase from physical ${repair.candidate.move.fromPosition} to ${repair.candidate.move.toPosition}`,
-        repair.candidate.proposedPattern,
-        repair.candidate.afterReport,
+        moveLabel,
+        candidate.proposedPattern,
+        candidate.afterReport,
         afterThrough,
         repair.reason,
       ),

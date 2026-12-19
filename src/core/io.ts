@@ -6,6 +6,8 @@ const MAX_JSON_DEPTH = 32;
 
 const VALID_SETUP: ReadonlySet<string> = new Set(['none', 'uncounted', 'counted', 'unknown']);
 const FORBIDDEN_KEYS: ReadonlySet<string> = new Set(['__proto__', 'constructor', 'prototype']);
+const PATTERN_KEYS: ReadonlySet<string> = new Set(['width', 'marker', 'direction', 'confirmTurning', 'rows']);
+const ROW_KEYS: ReadonlySet<string> = new Set(['text', 'expected', 'replacement', 'mirror', 'edge', 'edgeDec', 'singleEdge', 'setup']);
 
 export type ImportResult = { pattern: PatternInput } | { error: string };
 
@@ -21,33 +23,21 @@ function asStringField(obj: Record<string, unknown>, key: string, fallback?: str
   return null;
 }
 
-/**
- * Iteratively checks for forbidden prototype keys and caps nesting depth to prevent stack overflow.
- */
-function inspectJsonStructure(root: unknown): string | null {
-  const stack: { value: unknown; depth: number }[] = [{ value: root, depth: 0 }];
-  while (stack.length) {
-    const { value, depth } = stack.pop()!;
-    if (depth > MAX_JSON_DEPTH) {
-      return `JSON nesting depth exceeds the maximum of ${MAX_JSON_DEPTH}.`;
-    }
-    if (Array.isArray(value)) {
-      for (const item of value) {
-        if (item !== null && typeof item === 'object') {
-          stack.push({ value: item, depth: depth + 1 });
-        }
-      }
-      continue;
-    }
-    if (!isPlainRecord(value)) continue;
-    for (const key of Object.keys(value)) {
-      if (FORBIDDEN_KEYS.has(key)) {
-        return 'Rejected JSON containing forbidden object keys.';
-      }
-      const next = value[key];
-      if (next !== null && typeof next === 'object') {
-        stack.push({ value: next, depth: depth + 1 });
-      }
+function inspectJsonStructure(raw: string): string | null {
+  const scopes: (Set<string> | null)[] = [];
+  // JSON.parse has already validated the grammar. Scan the original keys before duplicates are lost.
+  for (const [token, quoted, colon] of raw.matchAll(/("(?:[^"\\]|\\[\s\S])*")([ \t\r\n]*:)?|[{}\[\]]/g)) {
+    if (colon) {
+      const key: string = JSON.parse(quoted);
+      const keys = scopes[scopes.length - 1]!;
+      if (FORBIDDEN_KEYS.has(key)) return 'Rejected JSON containing forbidden object keys.';
+      if (keys.has(key)) return `Duplicate JSON field ${JSON.stringify(formatToken(key))}.`;
+      keys.add(key);
+    } else if (token === '{' || token === '[') {
+      if (scopes.length > MAX_JSON_DEPTH) return `JSON nesting depth exceeds the maximum of ${MAX_JSON_DEPTH}.`;
+      scopes.push(token === '{' ? new Set() : null);
+    } else if (token === '}' || token === ']') {
+      scopes.pop();
     }
   }
   return null;
@@ -71,11 +61,13 @@ export function parsePatternJson(raw: string): ImportResult {
     return { error: `Invalid JSON: ${err instanceof Error ? err.message : 'syntax error'}.` };
   }
 
-  const structureError = inspectJsonStructure(parsed);
+  const structureError = inspectJsonStructure(raw);
   if (structureError) return { error: structureError };
   if (!isPlainRecord(parsed)) {
     return { error: 'Pattern JSON must be an object with width, direction, confirmTurning, and rows.' };
   }
+  const extra = Object.keys(parsed).find(key => !PATTERN_KEYS.has(key));
+  if (extra !== undefined) return { error: `Unrecognized pattern field ${JSON.stringify(formatToken(extra))}.` };
 
   const width = asStringField(parsed, 'width');
   if (width === null) return { error: 'Field "width" must be a string or finite number.' };
@@ -103,6 +95,8 @@ export function parsePatternJson(raw: string): ImportResult {
   for (let i = 0; i < parsed.rows.length; i++) {
     const item = parsed.rows[i];
     if (!isPlainRecord(item)) return { error: `Row ${i + 1} must be an object.` };
+    const extra = Object.keys(item).find(key => !ROW_KEYS.has(key));
+    if (extra !== undefined) return { error: `Row ${i + 1} has unrecognized field ${JSON.stringify(formatToken(extra))}.` };
     const text = item.text;
     if (typeof text !== 'string') return { error: `Row ${i + 1} field "text" must be a string.` };
     const expected = asStringField(item, 'expected', '');
@@ -159,13 +153,17 @@ const MAX_HASH_LENGTH = 65_536;
 /**
  * Encodes a pattern into a URL-safe base64url hash fragment (#pattern=...).
  */
-export function encodePatternHash(pattern: PatternInput): string {
+export function encodePatternHash(pattern: PatternInput): { hash: string } | { error: string } {
   const json = JSON.stringify(pattern);
   const bytes = new TextEncoder().encode(json);
+  const prefix = '#pattern=';
+  if (prefix.length + Math.ceil(bytes.length * 4 / 3) > MAX_HASH_LENGTH) {
+    return { error: 'This pattern exceeds the share-link size limit. Use JSON to share it.' };
+  }
   let binary = '';
   for (const byte of bytes) binary += String.fromCharCode(byte);
   const base64url = btoa(binary).replaceAll('+', '-').replaceAll('/', '_').replace(/=+$/, '');
-  return `#pattern=${base64url}`;
+  return { hash: `${prefix}${base64url}` };
 }
 
 /**

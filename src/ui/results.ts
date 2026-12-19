@@ -1,8 +1,16 @@
-import type { CheckedRow, PatternInput, Report, Side, Verdict } from '../core/model';
+import type { CheckedRow, CheckName, PatternInput, Report, Side, Verdict } from '../core/model';
 import { formatToken } from '../core/parse';
 import type { RepairCandidate, RepairResult } from '../core/repair';
 import type { Selection } from './diagram';
 import { dirLabel, esc } from './escape';
+
+const CHECK_LABELS: Record<CheckName, string> = {
+  count: 'count',
+  mirror: 'mirror shaping',
+  edge: 'exact-edge widening',
+  edgeDec: 'exact-edge narrowing',
+  singleEdge: 'single-edge widening',
+};
 
 function badgeHtml(verdict: Verdict | 'loss' | 'blocked' | 'none', text?: string): string {
   const label = text ?? verdict;
@@ -259,9 +267,10 @@ export function renderRepairHtml(
   if (!report.rows.length) {
     bodyHtml = `<p class="panel-note">Repair replay runs after at least one valid row is traced.</p>`;
   } else if (repair) {
+    const targetLoss = repair.candidate?.regressions.some(reg => reg.row === repair.row && reg.kind === 'loss');
     const statusBadge =
       repair.status === 'safe' ? badgeHtml('pass', 'Safe to apply')
-      : repair.status === 'blocked' ? badgeHtml('blocked', 'Blocked — downstream regression')
+      : repair.status === 'blocked' ? badgeHtml('blocked', targetLoss ? 'Blocked — marker loss on edited row' : 'Blocked — downstream regression')
       : repair.status === 'already-passing' ? badgeHtml('pass', 'Already passing')
       : repair.status === 'unavailable' ? badgeHtml('unavailable', 'Unavailable')
       : badgeHtml('none', 'No single-move fix');
@@ -274,9 +283,8 @@ export function renderRepairHtml(
         return `<li>Row ${mc.row} ${mc.field === 'inputGap' ? 'input gap' : 'output gap'}: <code>${range}</code></li>`;
       });
       const checkItems = c.checkChanges.map(cc => {
-        const ruleName = cc.rule === 'mirror' ? 'mirror shaping' : cc.rule === 'edge' ? 'exact-edge' : 'count';
         const tag = cc.regressed ? ' <strong>(regression)</strong>' : '';
-        return `<li>Row ${cc.row} ${ruleName}: <code>${cc.before}</code> → <code>${cc.after}</code>${tag}</li>`;
+        return `<li>Row ${cc.row} ${CHECK_LABELS[cc.rule]}: <code>${cc.before}</code> → <code>${cc.after}</code>${tag}</li>`;
       });
       const regressionItems = c.regressions.map(reg => (
         `<li><strong>Row ${reg.row} (${reg.rule}):</strong> ${esc(reg.message)}</li>`
@@ -303,7 +311,7 @@ export function renderRepairHtml(
           </div>
         </div>
         ${renderReplayVisualDiff(c)}
-        ${regressionItems.length ? `<div><strong>Downstream consequences:</strong><ul class="replay-list">${regressionItems.join('')}</ul></div>` : ''}
+        ${regressionItems.length ? `<div><strong>Replay consequences:</strong><ul class="replay-list">${regressionItems.join('')}</ul></div>` : ''}
         ${markerItems.length ? `<div style="margin-top:8px"><strong>Marker shifts across replay:</strong><ul class="replay-list">${markerItems.join('')}</ul></div>` : ''}
         ${checkItems.length ? `<div style="margin-top:8px"><strong>Verdict changes across replay:</strong><ul class="replay-list">${checkItems.join('')}</ul></div>` : ''}
         ${newFindingsNote}
@@ -318,7 +326,7 @@ export function renderRepairHtml(
           <span class="panel-note" style="margin:0">
             ${repair.canApply
               ? 'Applying updates row text explicitly and re-runs all checks.'
-              : 'Resolve downstream regressions before applying.'}
+              : 'Resolve the replay findings before applying.'}
           </span>
         </div>
       `;
