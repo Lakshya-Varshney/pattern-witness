@@ -10,6 +10,7 @@
     "dev": "vite",
     "test": "vitest run",
     "check": "node scripts/check.mjs",
+    "verify:browser": "node scripts/browser-check.mjs",
     "verify:mutations": "node scripts/mutation-check.mjs",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview"
@@ -17,6 +18,7 @@
   "devDependencies": {
     "@types/node": "^22.20.8",
     "esbuild": "^0.28.2",
+    "playwright-core": "^1.66.1",
     "typescript": "~5.9.3",
     "vite": "^7.3.8",
     "vitest": "^4.1.12"

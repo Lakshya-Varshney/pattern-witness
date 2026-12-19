@@ -43,8 +43,7 @@ describe('exhaustive small-row equivalence against independent simulator', () =>
       }
     }
 
-    // Sanity check that we actually checked a large exhaustive space.
-    expect(totalChecks).toBeGreaterThan(2500);
+    expect(totalChecks).toBe(3056);
   });
 
   it('preserves all promised invariants whenever repair reports safe to apply', () => {
@@ -424,7 +423,7 @@ describe('exhaustive small-row equivalence against independent simulator', () =>
         }
       }
     }
-    expect(total).toBeGreaterThan(2000);
+    expect(total).toBe(2232);
   });
 
   it('matches independent multi-marker token-strip simulator on 200 seeded multi-marker rows', () => {
