@@ -1,25 +1,43 @@
-import type { Direction, Finding, Operation, RowTrace, TracedOperation } from './model';
+import type { Direction, Finding, LostGap, Operation, RowTrace, TracedOperation } from './model';
 import { consumption, production } from './parse';
 
 type TraceResult = { trace: RowTrace } | { error: Finding };
 
 export function traceRow(
-  operations: Operation[], row: number, direction: Direction, inputWidth: number, inputGap: number | null,
+  operations: Operation[],
+  row: number,
+  direction: Direction,
+  inputWidth: number,
+  inputGapsOrSingle: number | number[] | null,
 ): TraceResult {
+  const inputGaps = inputGapsOrSingle === null
+    ? []
+    : Array.isArray(inputGapsOrSingle)
+      ? [...inputGapsOrSingle].sort((a, b) => a - b)
+      : [inputGapsOrSingle];
+
   let consumed = 0;
   let produced = 0;
-  let leftOutputs = 0;
-  let lostBy: TracedOperation | undefined;
+  const leftCounts = new Map<number, number>();
+  const lostGapSet = new Set<number>();
+  const lostGaps: LostGap[] = [];
+  for (const g of inputGaps) leftCounts.set(g, 0);
   const traced: TracedOperation[] = [];
 
   for (const operation of operations) {
     const take = consumption[operation.stitch];
     const give = production[operation.stitch];
     if (consumed + take > inputWidth) {
-      return { error: {
-        row, rule: 'input', kind: 'fail', code: 'over-consumed', source: operation.source,
-        message: `Instruction ${operation.instruction} needs ${take} input ${take === 1 ? 'stitch' : 'stitches'}, with ${inputWidth - consumed} remaining.`,
-      } };
+      return {
+        error: {
+          row,
+          rule: 'input',
+          kind: 'fail',
+          code: 'over-consumed',
+          source: operation.source,
+          message: `Instruction ${operation.instruction} needs ${take} input ${take === 1 ? 'stitch' : 'stitches'}, with ${inputWidth - consumed} remaining.`,
+        },
+      };
     }
 
     const inputs = Array.from({ length: take }, (_, offset) => (
@@ -28,30 +46,62 @@ export function traceRow(
     const outputs = Array.from({ length: give }, (_, offset) => produced + offset + 1);
     const step = { ...operation, inputs, outputs };
     traced.push(step);
-    if (inputGap !== null) {
-      const fromLeft = inputs.filter(position => position <= inputGap).length;
-      if (fromLeft === inputs.length) leftOutputs += give;
-      else if (fromLeft > 0) lostBy = step;
+
+    for (const g of inputGaps) {
+      const fromLeft = inputs.filter(position => position <= g).length;
+      if (fromLeft === inputs.length) {
+        leftCounts.set(g, (leftCounts.get(g) ?? 0) + give);
+      } else if (fromLeft > 0) {
+        lostGapSet.add(g);
+        lostGaps.push({ gap: g, operation: step });
+      }
     }
+
     consumed += take;
     produced += give;
   }
 
   if (consumed < inputWidth) {
-    return { error: {
-      row, rule: 'input', kind: 'fail', code: 'under-consumed',
-      positions: Array.from({ length: inputWidth - consumed }, (_, offset) => (
-        direction === 'ltr' ? consumed + offset + 1 : inputWidth - consumed - offset
-      )),
-      message: `The row consumes ${consumed} of ${inputWidth} input stitches. Add instructions for the remaining ${inputWidth - consumed}.`,
-    } };
+    return {
+      error: {
+        row,
+        rule: 'input',
+        kind: 'fail',
+        code: 'under-consumed',
+        positions: Array.from({ length: inputWidth - consumed }, (_, offset) => (
+          direction === 'ltr' ? consumed + offset + 1 : inputWidth - consumed - offset
+        )),
+        message: `The row consumes ${consumed} of ${inputWidth} input stitches. Add instructions for the remaining ${inputWidth - consumed}.`,
+      },
+    };
   }
 
   if (direction === 'rtl') {
     for (const step of traced) step.outputs = step.outputs.map(position => produced + 1 - position);
   }
-  return { trace: {
-    direction, inputWidth, outputWidth: produced, inputGap,
-    outputGap: inputGap === null || lostBy ? null : leftOutputs, lostBy, operations: traced,
-  } };
+
+  const outputGaps = inputGaps
+    .filter(g => !lostGapSet.has(g))
+    .map(g => leftCounts.get(g) ?? 0)
+    .sort((a, b) => a - b);
+
+  // Primary marker mirrors legacy single-gap behavior when the first gap survives or is lost.
+  const primaryInput = inputGaps.length ? inputGaps[0] : null;
+  const primaryLost = primaryInput !== null ? lostGaps.find(l => l.gap === primaryInput)?.operation : undefined;
+  const primaryOutput = primaryInput === null || primaryLost ? null : (leftCounts.get(primaryInput) ?? 0);
+
+  return {
+    trace: {
+      direction,
+      inputWidth,
+      outputWidth: produced,
+      inputGap: primaryInput,
+      outputGap: primaryOutput,
+      inputGaps,
+      outputGaps,
+      lostBy: primaryLost,
+      lostGaps,
+      operations: traced,
+    },
+  };
 }

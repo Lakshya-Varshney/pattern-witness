@@ -13,6 +13,7 @@ export interface Selection {
 const SYMBOLS: Record<Stitch, string> = {
   sc: '×',
   inc: '∨',
+  inc3: '∨3',
   dec: '∧',
 };
 
@@ -73,7 +74,7 @@ export function renderDiagramHtml(
 
   const rowsHtml = rows.map(row => {
     const input = pattern.rows[row.number - 1];
-    const gap = row.trace.inputGap;
+    const gapSet = new Set(row.trace.inputGaps);
     const opsPhysical = [...row.trace.operations].sort(
       (a, b) => Math.min(...a.inputs) - Math.min(...b.inputs),
     );
@@ -108,7 +109,7 @@ export function renderDiagramHtml(
       ].filter(Boolean).join(' ');
 
       const posLabel = sortedInputs.length === 2 ? `${minPos}–${maxPos}` : `${minPos}`;
-      const outputsLabel = op.outputs.length === 2 ? '→2' : '';
+      const outputsLabel = op.outputs.length === 3 ? '→3' : op.outputs.length === 2 ? '→2' : '';
 
       cells += `
         <button
@@ -126,9 +127,9 @@ export function renderDiagramHtml(
         </button>
       `;
 
-      // Render marker divider after the gap stitch unless the current decrease spans across it.
-      if (gap !== null && maxPos === gap) {
-        cells += `<div class="gap-divider" data-gap="gap ${gap}" aria-label="Marker after stitch ${gap}"></div>`;
+      // Render every surviving input marker divider after its stitch (decreases spanning a gap hide it).
+      if (gapSet.has(maxPos)) {
+        cells += `<div class="gap-divider" data-gap="gap ${maxPos}" aria-label="Marker after stitch ${maxPos}"></div>`;
       }
     }
 
@@ -159,9 +160,15 @@ export function renderDiagramHtml(
       `;
     }).join('');
 
-    const gapInfo = row.trace.lostBy
-      ? `<span class="gap-lost-tag">Marker lost across ${[...row.trace.lostBy.inputs].sort((a, b) => a - b).join('–')}</span>`
-      : `Output gap: <strong>${row.trace.outputGap === null ? 'none' : `after ${row.trace.outputGap}`}</strong>`;
+    const lostTags = row.trace.lostGaps.map(l => (
+      `<span class="gap-lost-tag">Marker ${l.gap} lost across ${[...l.operation.inputs].sort((a, b) => a - b).join('–')}</span>`
+    )).join(' ');
+    const outGapsText = row.trace.outputGaps.length === 0
+      ? 'none'
+      : `after ${row.trace.outputGaps.join(', ')}`;
+    const gapInfo = row.trace.lostGaps.length
+      ? `${lostTags}${row.trace.outputGaps.length ? ` · Output gap: <strong>${outGapsText}</strong>` : ''}`
+      : `Output gap: <strong>${outGapsText}</strong>`;
 
     const replacementNote = input?.replacement.trim()
       ? ` · Replacement input marker: after ${esc(input.replacement.trim())}`
@@ -199,6 +206,7 @@ export function renderDiagramHtml(
       <div class="chart-key" aria-label="Chart symbol key">
         <span><span class="key-sym">×</span> sc (1→1)</span>
         <span><span class="key-sym">∨</span> inc (1→2)</span>
+        <span><span class="key-sym">∨3</span> inc3 (1→3)</span>
         <span><span class="key-sym">∧</span> dec (2→1)</span>
         <span><span class="key-marker"></span> marker gap</span>
       </div>

@@ -1,4 +1,4 @@
-import { MAX_ROWS, emptyRow, type Direction, type PatternInput, type Setup, type Side } from './model';
+import { MAX_ROWS, emptyRow, type Direction, type PatternInput, type Setup, type Side, type SingleEdge } from './model';
 import { formatToken } from './parse';
 
 export const MAX_PATTERN_JSON_CHARS = 262_144;
@@ -115,6 +115,13 @@ export function parsePatternJson(raw: string): ImportResult {
     if (item.edge !== undefined && typeof item.edge !== 'boolean') {
       return { error: `Row ${i + 1} field "edge" must be a boolean.` };
     }
+    if (item.edgeDec !== undefined && typeof item.edgeDec !== 'boolean') {
+      return { error: `Row ${i + 1} field "edgeDec" must be a boolean.` };
+    }
+    const singleEdgeVal = 'singleEdge' in item ? item.singleEdge : 'none';
+    if (singleEdgeVal !== 'none' && singleEdgeVal !== 'left' && singleEdgeVal !== 'right') {
+      return { error: `Row ${i + 1} field "singleEdge" must be "none", "left", or "right".` };
+    }
     const setupVal = 'setup' in item ? item.setup : 'none';
     if (typeof setupVal !== 'string' || !VALID_SETUP.has(setupVal)) {
       return { error: `Row ${i + 1} field "setup" must be "none", "uncounted", "counted", or "unknown".` };
@@ -126,6 +133,8 @@ export function parsePatternJson(raw: string): ImportResult {
       replacement,
       mirror: Boolean(item.mirror),
       edge: Boolean(item.edge),
+      edgeDec: Boolean(item.edgeDec),
+      singleEdge: singleEdgeVal as SingleEdge,
       setup: setupVal as Setup,
     });
   }
@@ -199,8 +208,15 @@ export function formatPlainReport(
   }
   for (const row of report.rows) {
     const dir = row.trace.direction === 'ltr' ? 'L -> R' : 'R -> L';
+    const gapText = row.trace.outputGaps.length
+      ? `${row.trace.outputGaps.join(',')}${row.trace.lostGaps.length ? ` (lost: ${row.trace.lostGaps.map(l => l.gap).join(',')})` : ''}`
+      : row.trace.lostGaps.length ? 'LOST' : 'none';
+    const extraChecks = [
+      row.checks.edgeDec.verdict !== 'unchecked' ? `edgeDec=${row.checks.edgeDec.verdict}` : '',
+      row.checks.singleEdge.verdict !== 'unchecked' ? `singleEdge=${row.checks.singleEdge.verdict}` : '',
+    ].filter(Boolean).join(' | ');
     lines.push(
-      `Row ${row.number} (${dir}): "${clean(pattern.rows[row.number - 1]?.text ?? '')}" | out=${row.trace.outputWidth} | gap=${row.trace.lostBy ? 'LOST' : (row.trace.outputGap ?? 'none')} | count=${row.checks.count.verdict} | mirror=${row.checks.mirror.verdict} | edge=${row.checks.edge.verdict}`,
+      `Row ${row.number} (${dir}): "${clean(pattern.rows[row.number - 1]?.text ?? '')}" | out=${row.trace.outputWidth} | gap=${gapText} | count=${row.checks.count.verdict} | mirror=${row.checks.mirror.verdict} | edge=${row.checks.edge.verdict}${extraChecks ? ` | ${extraChecks}` : ''}`,
     );
     for (const f of row.findings) {
       lines.push(`  - [${f.rule}/${f.kind}] ${f.message}`);

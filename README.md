@@ -2,9 +2,15 @@
 
 **Code Olympics Winter 2026 — Precision track**
 
-Pattern Witness checks **where** flat single-crochet rows widen around a stitch marker or at both edges — catching count-preserving placement errors that stitch totals alone miss.
+Pattern Witness checks **where** flat single-crochet rows widen or narrow — catching count-preserving placement errors that stitch totals alone miss.
 
-It runs completely locally in the browser with no account, backend, external CDN, or uploaded patterns. The checking engine (`src/core/`) is completely independent of the DOM so the same rules run in both the browser UI and the automated test suite.
+It runs completely locally in the browser with no account, backend, external CDN, or uploaded patterns. The checking engine (`src/core/`) is completely independent of the DOM so the same rules run in the browser UI, the standalone CLI, and the automated test suite.
+
+![Pattern Witness default rule-switch workspace](docs/screenshots/overview.png)
+
+![Three-row blocked downstream marker loss with visual replay diff and audit log](docs/screenshots/blocked-replay.png)
+
+![Multiple simultaneous markers tracking loss of marker 2 while marker 6 shifts to 5](docs/screenshots/multi-marker.png)
 
 ## Toolchain & Commands
 
@@ -38,10 +44,10 @@ npm run preview
 | Input | Rule |
 |---|---|
 | Foundation width | Whole number `1..200` (no leading zeros) |
-| Marker after stitch `k` | Optional gap between physical stitches `k` and `k+1`, with `1 <= k < width` |
+| Marker(s) after stitch | Optional single gap `k` or comma-separated gaps (e.g. `2, 6`), unique integers with `1 <= k < width` |
 | First working direction | `ltr` (left to right) or `rtl` (right to left); subsequent rows alternate automatically |
-| Operations | Space-separated tokens in working order: `sc` (1→1), `inc` (1→2), `dec` (2→1), with optional positive repeat like `2sc` |
-| Per-row options | Optional expected output count (`1..200`), optional replacement marker on input row, turning-chain setup (`uncounted` / `none` / `counted` / `unknown`), independent toggles for **Mirror shaping** and **Exact-edge widening** |
+| Operations | Space-separated tokens in working order: `sc` (1→1), `inc` (1→2), `inc3` (1→3), `dec` (2→1), with optional positive repeat like `2sc` or `2inc3` |
+| Per-row options | Optional expected output count (`1..200`), optional replacement marker(s) on input row, turning-chain setup (`uncounted` / `none` / `counted` / `unknown`), independent toggles for **Mirror shaping**, **Exact-edge widening**, **Exact-edge narrowing**, and **Single edge** (`none` / `left` / `right`) |
 | Hard limits (checked before expansion) | Max **100 rows**, max **200 consumed or produced stitches per row**, max **4,096 characters** per row text |
 
 **Turning-chain convention:** Turning chains are **uncounted** and do not consume a stitch. Authors must explicitly confirm this before tracing runs. Setting any row to `counted` or `unknown` stops tracing before placement checks run.
@@ -65,21 +71,11 @@ npm run preview
 
 All results below were measured locally against this repository:
 
-- **Single-command test suite (`npm test`):** **4 test files, 50 passed (50)** in ~4.2 s (`tests/checker.test.ts`: 29, `tests/workflow.test.ts`: 9, `tests/properties.test.ts`: 6, `tests/state.test.ts`: 6).
-- **Exhaustive small-row comparison:** `tests/properties.test.ts` enumerates every legal one-row sequence of `sc`/`inc`/`dec` for widths **1–6** (`2 + 5 + 12 + 29 + 70 + 169 = 287` sequences), across both directions (`ltr`, `rtl`) and every interior gap plus no marker — **3,056 total checks** matching `tests/reference.ts` on output width, carried gap, marker loss, physical input positions, mirror verdict, and exact-edge verdict.
-- **Seeded multi-row & repair differential oracles (run on every `npm test`):** `tests/properties.test.ts` also runs **400 deterministic seeded multi-row patterns** (2–5 rows, widths 2–12, alternating turns, random marker loss and replacement markers) against the independent `simulatePattern` token-strip oracle, plus **200 deterministic seeded multi-row repair patterns** against a full brute-force `checkPattern` oracle over every allowed `inc ↔ sc` swap.
-- **Pure UI state & strict JSON import tests (`tests/state.test.ts`):** exercises `createInitialState`, `loadExampleState`, `resetExampleState`, `startNewSwatchState`, `addRowState`, `removeRowState`, `moveRowState`, `selectStitchState`, `applyRepairState`, transient error clamping, `formatPlainReport`, strict JSON validation (rejecting `__proto__`, oversized payloads, bad types/setups/directions), and every sample file under `examples/`.
-- **Reproducible mutation check (`npm run verify:mutations`):** **8/8 mutations caught** in an isolated temporary copy (never mutating the working tree):
-  | Injected defect | Result |
-  |---|---|
-  | Omit turn reversal (`src/core/trace.ts`) | **Caught** (4/4 test files failed) |
-  | Shift mirror reflection by 1 (`src/core/check.ts`) | **Caught** (4/4 test files failed) |
-  | Check counts alone, ignore mirror failures (`src/core/check.ts`) | **Caught** (4/4 test files failed) |
-  | Retain gap after decrease crosses it (`src/core/trace.ts`) | **Caught** (3/4 test files failed) |
-  | Drop `fail → worse fail` downstream regression check (`src/core/repair.ts`) | **Caught** (4/4 test files failed) |
-  | Break `swapSatisfiesMirror` off-by-1 (`src/core/repair.ts`) | **Caught** (4/4 test files failed) |
-  | Allow exact-edge widening on width 1 (`src/core/check.ts`) | **Caught** (3/4 test files failed) |
-  | Allow non-ASCII BOM whitespace in `parseRow` (`src/core/parse.ts`) | **Caught** (2/4 test files failed) |
+- **Single-command test suite (`npm test`):** **4 test files, 59 passed (59)** in ~1.8 s (`tests/checker.test.ts`: 34, `tests/workflow.test.ts`: 10, `tests/properties.test.ts`: 8, `tests/state.test.ts`: 7).
+- **Exhaustive small-row comparison:** `tests/properties.test.ts` enumerates every legal one-row sequence of `sc`/`inc`/`dec` for widths **1–6** (`287` sequences, **3,056 checks** across both directions and all gaps plus no marker), plus every legal sequence including **`inc3`** for widths **1–4** with `edgeDec` and `singleEdge` (`left`/`right`) against `tests/reference.ts`.
+- **Seeded multi-row, multi-marker, & repair differential oracles (run on every `npm test`):** `tests/properties.test.ts` runs **400 deterministic seeded multi-row patterns** against `simulatePattern`, **200 deterministic seeded multi-marker rows** (`2–4` simultaneous markers) against `simulateRow`, and **200 deterministic seeded multi-row repair patterns** against a full brute-force `checkPattern` oracle.
+- **Pure UI state, undo/redo, URL hash & JSON tests (`tests/state.test.ts`):** exercises state transitions, `undoState`/`redoState`, `#pattern=...` shareable hash encoding/decoding (including bad/oversized hashes), `formatPlainReport`, strict JSON validation, and every sample file under `examples/`.
+- **Reproducible mutation check (`npm run verify:mutations`):** **11/11 mutations caught** in an isolated temporary copy (never mutating the working tree), covering turn reversal, mirror distance off-by-1, counts-only, retained lost gap, dropped `fail → worse fail`, `swapSatisfiesMirror` off-by-1, `edge` width 1, BOM whitespace, `edgeDec` width `< 4`, `inc3` production count, and flipped `singleEdge` target side.
 - **Scale & responsiveness check:** `suggestRepair` evaluates local `O(W)` mirror / `O(1)` exact-edge validity before running full downstream replay. Across adversarial `100`-row / `200`-stitch runs (`198→200`, `150→200` edge/mirror, `102→200` with 49 symmetric increase pairs), checks ran in **~25–102 ms** (down from **5.8 s** to **>55 s** before local pre-filtering; test gate is `< 500 ms`).
 - **Adversarial review & external differential fuzzing:** two independent subagent audits (plus a final targeted pass) verified fixes for `fail → worse fail` regressions, `100 × 200` replay speed, `partialFixes` wording (including **4,000** `mirror+edge` fuzz cases with 0 bugs), **9,000** brute-force differential repair checks (0 mismatches), **29/29** Unicode `Cc`/`Cf`/`Zs`/`Zl`/`Zp` characters plus `CGJ` (`U+034F`), `print.ts` notices, `main.ts` state sync, modal `Tab`/`Escape` focus trapping, and subpath hosting (`vite.config.ts` `base: './'`).
 - **Real browser verification (headless Chrome via Playwright against `dist/`):** verified initial 2 & 7 pass, live rule switch to exact-edge fail, manual edit to 3 & 7 with linked highlight, safe apply, 3-row blocked downstream marker loss with visual **Before / After** replay strips (`3` diff rows, `LOST` tag), **60s judge tour** buttons, **Copy report**, **Import / export JSON** (rejecting `__proto__` and loading a valid 2-row pattern), conflicting rules, `dc` and `201sc` rejections, printable sampler modal, `@media print` card isolation, `Tab`/`Escape` focus trap, subpath `/pattern-witness/` hosting, and zero horizontal overflow at `390px` — **0 console errors, 0 page errors**.
@@ -89,21 +85,22 @@ All results below were measured locally against this repository:
 ## Covered & Unsupported Cases
 
 ### Covered
-- Flat rows composed of `sc`, `inc`, and `dec` with positive integer repeats (`2sc`, `4sc`, etc.)
+- Flat rows composed of `sc` (1→1), `inc` (1→2), `inc3` (1→3), and `dec` (2→1) with positive integer repeats
 - Alternating left-to-right and right-to-left turns with fixed physical stitch coordinates
-- Mirror shaping (increases, decreases, or both) around a single interior marker gap
-- Exact-edge widening on even or odd widths (`>= 2`), with or without a marker
-- Marker carry, marker loss on spanning decrease, and explicit replacement marker
-- Single-move increase repair with full-excerpt replay, downstream regression blocking, and conflict detection
+- Mirror shaping (`inc`, `inc3`, `dec`, or combinations) around the primary interior marker gap
+- Exact-edge widening (`inc` at both edges), exact-edge narrowing (`dec` at outer pairs, width `>= 4`), and single-edge asymmetric widening (`left` or `right` physical edge across turns)
+- Multiple simultaneous interior markers (`2, 6`), per-marker loss tracking, and explicit replacement marker(s)
+- Single-increase swap **and** single-decrease shift repairs with full-excerpt replay, downstream regression blocking, conflict detection, and collapsible swap audit log
+- Undo/redo history (50-step stack + `Ctrl/Cmd+Z` / `Ctrl/Cmd+Shift+Z`), JSON file upload/download, `#pattern=...` shareable URL hashes, and copyable plain-text report
 - Input rejection with row, token, and character offsets for empty, malformed, ambiguous, oversized, and unsupported inputs
-- Printable sampler cards with plain US single-crochet wording and chart symbol key
+- Printable sampler cards with plain US terms (`sc`, `inc`, `inc3`, `dec`) and chart symbol key
 
 ### Unsupported / Out of Scope
 - Counted or unknown turning chains
-- Any stitch outside `sc`, `inc`, `dec` (e.g., `dc`, `hdc`, `ch`, `sl st`, `inc3`/3-into-1)
-- Pieces worked in the round, front/back-loop stitches, or wrong-side/right-side orientation errata
-- Multiple simultaneous markers or exact-edge decrease rules
-- Multi-stitch repairs (e.g., moving two increases or adding/removing a decrease)
+- Any stitch outside `sc`, `inc`, `inc3`, `dec` (e.g., `dc`, `hdc`, `ch`, `sl st`)
+- Pieces worked in the round, front/back-loop stitches, or wrong-side/right-side orientation / start-chain errata
+- Multi-marker simultaneous mirror symmetry checks (when multiple markers are supplied, all carry/loss independently and mirror checks evaluate the primary marker)
+- Multi-stitch repairs (e.g., moving two shaping stitches at once or resolving a count mismatch)
 - Whole-pattern correctness claims: verdicts apply strictly to the declared rule(s) on the entered excerpt
 
 ### Prior Art & Related Tools
@@ -123,7 +120,10 @@ Pattern Witness focuses narrowly on applying **two independent, author-declared 
 ## Repository Layout
 
 ```text
-.github/workflows/ci.yml   GitHub Actions CI (npm ci, test, build, verify:mutations)
+.github/workflows/
+  ci.yml                    GitHub Actions CI (npm ci, test, build, verify:mutations)
+  pages.yml                 Manual-trigger GitHub Pages deploy workflow
+docs/screenshots/           Captured UI screenshots embedded above
 vite.config.ts              Relative asset base ('./') for portable builds
 index.html                  Browser entry point (with inline SVG favicon)
 src/

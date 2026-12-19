@@ -295,6 +295,15 @@ appEl.addEventListener('change', event => {
     state = setRowField(state, idx, 'edge', checked);
     target.closest('.toggle-chip')?.classList.toggle('active', checked);
     renderOutputsOnly();
+  } else if (field === 'row-edgeDec') {
+    const idx = Number(target.dataset.index);
+    const checked = (target as HTMLInputElement).checked;
+    state = setRowField(state, idx, 'edgeDec', checked);
+    target.closest('.toggle-chip')?.classList.toggle('active', checked);
+    renderOutputsOnly();
+  } else if (field === 'row-singleEdge') {
+    state = setRowField(state, Number(target.dataset.index), 'singleEdge', target.value);
+    renderOutputsOnly();
   } else if (field === 'repair-row') {
     state = { ...state, repairRowIndex: Number(target.value) };
     renderOutputsOnly();

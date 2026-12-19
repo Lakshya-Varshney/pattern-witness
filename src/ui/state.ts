@@ -1,6 +1,6 @@
 import { checkPattern } from '../core/check';
 import { EXAMPLES, clonePattern } from '../core/examples';
-import { MAX_ROWS, emptyRow, type Direction, type PatternInput, type Report, type Setup, type Side } from '../core/model';
+import { MAX_ROWS, emptyRow, type Direction, type PatternInput, type Report, type Setup, type Side, type SingleEdge } from '../core/model';
 import { suggestRepair, type RepairResult } from '../core/repair';
 import type { Selection } from './diagram';
 
@@ -59,7 +59,10 @@ export function createInitialState(exampleId = EXAMPLES[0].id): AppState {
 export function autoPickRepairRow(pattern: PatternInput): number {
   const report = checkPattern(pattern);
   const failingIdx = report.rows.findIndex(r =>
-    r.checks.mirror.verdict === 'fail' || r.checks.edge.verdict === 'fail',
+    r.checks.mirror.verdict === 'fail'
+    || r.checks.edge.verdict === 'fail'
+    || r.checks.edgeDec.verdict === 'fail'
+    || r.checks.singleEdge.verdict === 'fail',
   );
   return failingIdx === -1 ? 0 : failingIdx;
 }
@@ -191,7 +194,7 @@ export function setFoundationField(
 export function setRowField(
   state: AppState,
   index: number,
-  field: 'text' | 'expected' | 'replacement' | 'setup' | 'mirror' | 'edge',
+  field: 'text' | 'expected' | 'replacement' | 'setup' | 'mirror' | 'edge' | 'edgeDec' | 'singleEdge',
   value: string | boolean,
 ): AppState {
   if (!state.pattern.rows[index]) return state;
@@ -214,8 +217,16 @@ export function setRowField(
     row.mirror = Boolean(value);
     activeRowIndex = index;
     repairRowIndex = index;
-  } else {
+  } else if (field === 'edge') {
     row.edge = Boolean(value);
+    activeRowIndex = index;
+    repairRowIndex = index;
+  } else if (field === 'edgeDec') {
+    row.edgeDec = Boolean(value);
+    activeRowIndex = index;
+    repairRowIndex = index;
+  } else {
+    row.singleEdge = value as SingleEdge;
     activeRowIndex = index;
     repairRowIndex = index;
   }

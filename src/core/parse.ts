@@ -1,7 +1,7 @@
 import { MAX_ROW_TEXT, MAX_STITCHES, type Finding, type Operation, type Source, type Stitch } from './model';
 
-export const consumption: Record<Stitch, number> = { sc: 1, inc: 1, dec: 2 };
-export const production: Record<Stitch, number> = { sc: 1, inc: 2, dec: 1 };
+export const consumption: Record<Stitch, number> = { sc: 1, inc: 1, inc3: 1, dec: 2 };
+export const production: Record<Stitch, number> = { sc: 1, inc: 2, inc3: 3, dec: 1 };
 
 const ASCII_TRIM = /^[ \t\r\n]+|[ \t\r\n]+$/g;
 const INVISIBLE_OR_FORMAT = /[\p{Cc}\p{Cf}\p{Zs}\p{Zl}\p{Zp}\u034F]/u;
@@ -23,6 +23,25 @@ export function boundedInteger(text: string, max: number): number | null {
   return number <= max ? number : null;
 }
 
+/**
+ * Parses one marker gap ("4") or comma-separated interior marker gaps ("2, 6").
+ * Rejects duplicates, zero/out-of-range gaps, and empty segments.
+ */
+export function parseMarkers(text: string, width: number): number[] | null {
+  const trimmed = text.replace(ASCII_TRIM, '');
+  if (!trimmed) return [];
+  const parts = trimmed.split(',');
+  const seen = new Set<number>();
+  const gaps: number[] = [];
+  for (const part of parts) {
+    const gap = boundedInteger(part, width - 1);
+    if (gap === null || seen.has(gap)) return null;
+    seen.add(gap);
+    gaps.push(gap);
+  }
+  return gaps.sort((a, b) => a - b);
+}
+
 type ParsedRow = { operations: Operation[] } | { error: Finding };
 
 export function parseRow(text: string, row: number): ParsedRow {
@@ -38,8 +57,11 @@ export function parseRow(text: string, row: number): ParsedRow {
   for (const match of text.matchAll(/[^ \t\r\n]+/g)) {
     const [token] = match;
     const source = { token, start: match.index, end: match.index + token.length };
-    const parts = /^([0-9]*)(sc|inc|dec)$/.exec(token);
-    if (!parts) return error('token', `“${formatToken(token)}” is unsupported. Enter sc, inc or dec, with an optional repeat like 2sc.`, source);
+    // Match inc3 before inc so "2inc3" parses as inc3 rather than rejecting "3".
+    const parts = /^([0-9]*)(sc|inc3|inc|dec)$/.exec(token);
+    if (!parts) {
+      return error('token', `“${formatToken(token)}” is unsupported. Enter sc, inc, inc3 or dec, with an optional repeat like 2sc.`, source);
+    }
     const stitch = parts[2] as Stitch;
     const count = parts[1] === '' ? 1 : boundedInteger(parts[1], MAX_STITCHES);
     if (count === null) return error('repeat', `Repeat counts must be whole numbers from 1 to ${MAX_STITCHES}, without leading zeroes.`, source);

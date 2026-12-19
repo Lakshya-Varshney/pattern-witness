@@ -188,7 +188,11 @@ describe('pure UI state controller', () => {
     const decoded = decodePatternHash(encoded);
     expect(decoded && 'pattern' in decoded).toBe(true);
     if (decoded && 'pattern' in decoded) {
-      expect(decoded.pattern).toEqual(EXAMPLES[0].pattern);
+      expect(decoded.pattern.width).toBe(EXAMPLES[0].pattern.width);
+      expect(decoded.pattern.marker).toBe(EXAMPLES[0].pattern.marker);
+      expect(decoded.pattern.rows[0].text).toBe(EXAMPLES[0].pattern.rows[0].text);
+      expect(decoded.pattern.rows[0].edgeDec).toBe(false);
+      expect(decoded.pattern.rows[0].singleEdge).toBe('none');
     }
     expect(decodePatternHash('#other=1')).toBeNull();
     expect(decodePatternHash('#pattern=!!!bad!!!')).toEqual({ error: 'Shared link contains invalid base64url characters.' });

@@ -236,4 +236,26 @@ describe('end-to-end judge workflow and rendered outputs', () => {
     const cascadeHtml = renderRepairHtml(checkPattern(cascade), 0, 'left', suggestRepair(cascade, 0, 'left'));
     expect(cascadeHtml).toContain('and 2 more affected rows shifted downstream.');
   });
+
+  it('renders inc3 symbols, multi-marker dividers, edgeDec/singleEdge pills, and dec shift repair', () => {
+    const inc3Ex = EXAMPLES.find(e => e.id === 'modern-grace-inc3')!;
+    const inc3Report = checkPattern(inc3Ex.pattern);
+    expect(renderDiagramHtml(inc3Ex.pattern, inc3Report.rows, null, null)).toContain('∨3');
+    expect(renderPrintCardsHtml(inc3Ex.pattern, inc3Report, null)).toContain('3 sc in 1 stitch');
+
+    const multiEx = EXAMPLES.find(e => e.id === 'multi-marker-raglan')!;
+    const multiReport = checkPattern(multiEx.pattern);
+    const multiDiag = renderDiagramHtml(multiEx.pattern, multiReport.rows, null, null);
+    expect(multiDiag).toContain('Marker 2 lost');
+    expect(multiDiag).toContain('Output gap: <strong>after 5</strong>');
+
+    const decEx = EXAMPLES.find(e => e.id === 'dec-shift-repair')!;
+    const decReport = checkPattern(decEx.pattern);
+    const decRepair = suggestRepair(decEx.pattern, 0, 'left');
+    expect(renderVerdictsHtml(decEx.pattern, decReport, null)).toContain('Edge decrease');
+    expect(renderRepairHtml(decReport, 0, 'left', decRepair)).toContain('move dec #6–7 → #7–8');
+
+    const singleEx = EXAMPLES.find(e => e.id === 'one-edge-asymmetric')!;
+    expect(renderVerdictsHtml(singleEx.pattern, checkPattern(singleEx.pattern), null)).toContain('Single edge');
+  });
 });

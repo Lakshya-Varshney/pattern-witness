@@ -619,7 +619,8 @@ input.mono {
   background: #f5efe7;
 }
 
-.fabric-cell.stitch-inc {
+.fabric-cell.stitch-inc,
+.fabric-cell.stitch-inc3 {
   background: #eef6f1;
   border-color: #9ec5ae;
 }

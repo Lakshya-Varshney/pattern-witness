@@ -108,7 +108,12 @@ if (wantRepair) {
       process.exit(2);
     }
   } else {
-    targetIndex = report.rows.findIndex(r => r.checks.mirror.verdict === 'fail' || r.checks.edge.verdict === 'fail');
+    targetIndex = report.rows.findIndex(r =>
+      r.checks.mirror.verdict === 'fail'
+      || r.checks.edge.verdict === 'fail'
+      || r.checks.edgeDec.verdict === 'fail'
+      || r.checks.singleEdge.verdict === 'fail',
+    );
     if (targetIndex === -1) targetIndex = 0;
   }
   if (report.rows.length > 0) {
@@ -126,7 +131,9 @@ const hasIssue = Boolean(report.stopped) || report.rows.some(r =>
   r.checks.count.verdict === 'fail'
   || r.checks.mirror.verdict === 'fail'
   || r.checks.edge.verdict === 'fail'
+  || r.checks.edgeDec.verdict === 'fail'
+  || r.checks.singleEdge.verdict === 'fail'
   || r.checks.mirror.verdict === 'unavailable'
-  || Boolean(r.trace.lostBy),
+  || r.trace.lostGaps.length > 0,
 );
 process.exit(hasIssue ? 1 : 0);

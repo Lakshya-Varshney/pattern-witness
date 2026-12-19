@@ -391,4 +391,79 @@ describe('exhaustive small-row equivalence against independent simulator', () =>
 
     expect(checked).toBe(200);
   });
+
+  it('matches independent simulator exhaustively for inc3, edgeDec, and singleEdge on widths 1–4', () => {
+    let total = 0;
+    for (let width = 1; width <= 4; width++) {
+      const sequences = enumerateLegalRows(width, true);
+      for (const direction of ['ltr', 'rtl'] as Direction[]) {
+        const gaps: (number | null)[] = [null];
+        for (let g = 1; g < width; g++) gaps.push(g);
+        for (const gap of gaps) {
+          for (const ops of sequences) {
+            for (const singleEdge of ['left', 'right'] as const) {
+              const expected = simulateRow(ops, direction, width, gap, true, true, { checkEdgeDec: true, singleEdge });
+              const report = checkPattern({
+                width: String(width),
+                marker: gap === null ? '' : String(gap),
+                direction,
+                confirmTurning: true,
+                rows: [{ ...emptyRow(), text: ops.join(' '), mirror: true, edge: true, edgeDec: true, singleEdge, setup: 'uncounted' }],
+              });
+              expect(report.stopped).toBeUndefined();
+              const row = report.rows[0];
+              expect(row.trace.outputWidth).toBe(expected.outputWidth);
+              expect(row.trace.outputGap).toBe(expected.outputGap);
+              expect(row.checks.mirror.verdict).toBe(expected.mirror);
+              expect(row.checks.edge.verdict).toBe(expected.edge);
+              expect(row.checks.edgeDec.verdict).toBe(expected.edgeDec);
+              expect(row.checks.singleEdge.verdict).toBe(expected.singleEdge);
+              total++;
+            }
+          }
+        }
+      }
+    }
+    expect(total).toBeGreaterThan(2000);
+  });
+
+  it('matches independent multi-marker token-strip simulator on 200 seeded multi-marker rows', () => {
+    let seed = 0x2468ace1;
+    const rand = (): number => {
+      seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+      return seed / 0x100000000;
+    };
+    const int = (min: number, max: number): number => min + Math.floor(rand() * (max - min + 1));
+
+    for (let trial = 0; trial < 200; trial++) {
+      const width = int(4, 12);
+      const count = int(2, Math.min(4, width - 1));
+      const gapSet = new Set<number>();
+      while (gapSet.size < count) gapSet.add(int(1, width - 1));
+      const inputGaps = [...gapSet].sort((a, b) => a - b);
+      const direction: RefDirection = rand() < 0.5 ? 'ltr' : 'rtl';
+      const ops: RefStitch[] = [];
+      let rem = width;
+      while (rem > 0) {
+        const r = rand();
+        if (rem >= 2 && r < 0.3) { ops.push('dec'); rem -= 2; }
+        else if (r < 0.45) { ops.push('inc3'); rem -= 1; }
+        else if (r < 0.65) { ops.push('inc'); rem -= 1; }
+        else { ops.push('sc'); rem -= 1; }
+      }
+
+      const expected = simulateRow(ops, direction, width, inputGaps[0], false, false, { inputGaps });
+      const actual = checkPattern({
+        width: String(width),
+        marker: inputGaps.join(', '),
+        direction,
+        confirmTurning: true,
+        rows: [{ ...emptyRow(), text: ops.join(' '), setup: 'uncounted' }],
+      });
+      expect(actual.stopped).toBeUndefined();
+      expect(actual.rows[0].trace.outputWidth).toBe(expected.outputWidth);
+      expect(actual.rows[0].trace.outputGaps).toEqual(expected.outputGaps);
+      expect(actual.rows[0].trace.lostGaps.map(l => l.gap).sort((a, b) => a - b)).toEqual(expected.lostGaps);
+    }
+  });
 });

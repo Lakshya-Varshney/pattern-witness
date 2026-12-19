@@ -530,3 +530,135 @@ describe('judge-discovered edge cases and repair regressions', () => {
     expect(decLoss.rows[0].checks.edge.verdict).toBe('fail');
   });
 });
+
+describe('extended rules, inc3, decrease shift repair, and multiple markers', () => {
+  it('verifies exact-edge narrowing (edgeDec) separately from mirrored decreases', () => {
+    const control = checkPattern(pattern({
+      width: '8',
+      marker: '4',
+      rows: [{ ...emptyRow(), text: 'dec 4sc dec', expected: '6', mirror: true, edgeDec: true, setup: 'uncounted' }],
+    }));
+    expect(control.rows[0].checks.mirror.verdict).toBe('pass');
+    expect(control.rows[0].checks.edgeDec.verdict).toBe('pass');
+
+    const inward = checkPattern(pattern({
+      width: '8',
+      marker: '4',
+      rows: [{ ...emptyRow(), text: 'sc dec 2sc dec sc', expected: '6', mirror: true, edgeDec: true, setup: 'uncounted' }],
+    }));
+    expect(inward.rows[0].checks.mirror.verdict).toBe('pass');
+    expect(inward.rows[0].checks.edgeDec.verdict).toBe('fail');
+
+    const tooNarrow = checkPattern(pattern({
+      width: '3',
+      rows: [{ ...emptyRow(), text: 'dec sc', edgeDec: true, setup: 'uncounted' }],
+    }));
+    expect(tooNarrow.rows[0].checks.edgeDec.verdict).toBe('fail');
+    expect(tooNarrow.rows[0].findings[0].code).toBe('distinct-edge-decreases');
+  });
+
+  it('tracks single-edge asymmetric shaping across alternating turns', () => {
+    const leftEdge = checkPattern(pattern({
+      width: '4',
+      direction: 'ltr',
+      rows: [
+        { ...emptyRow(), text: 'inc 3sc', expected: '5', singleEdge: 'left', setup: 'uncounted' },
+        { ...emptyRow(), text: '4sc inc', expected: '6', singleEdge: 'left', setup: 'uncounted' },
+        { ...emptyRow(), text: 'inc 5sc', expected: '7', singleEdge: 'left', setup: 'uncounted' },
+      ],
+    }));
+    expect(leftEdge.rows.map(r => r.checks.singleEdge.verdict)).toEqual(['pass', 'pass', 'pass']);
+
+    const wrongTurn = checkPattern(pattern({
+      width: '4',
+      direction: 'ltr',
+      rows: [
+        { ...emptyRow(), text: 'inc 3sc', singleEdge: 'left', setup: 'uncounted' },
+        { ...emptyRow(), text: 'inc 4sc', singleEdge: 'left', setup: 'uncounted' },
+      ],
+    }));
+    expect(wrongTurn.rows[1].checks.singleEdge.verdict).toBe('fail');
+
+    // Single-edge repair moves the increase to the right physical edge.
+    const repaired = suggestRepair(pattern({
+      width: '5',
+      rows: [{ ...emptyRow(), text: '2sc inc 2sc', singleEdge: 'right', setup: 'uncounted' }],
+    }), 0, 'left');
+    expect(repaired.status).toBe('safe');
+    expect(repaired.candidate?.proposedText).toBe('4sc inc');
+  });
+
+  it('supports inc3 (3-in-1 increase) and mirrors it only against inc3', () => {
+    const mgRow2 = checkPattern(pattern({
+      width: '1',
+      rows: [{ ...emptyRow(), text: 'inc3', expected: '3', setup: 'uncounted' }],
+    }));
+    expect(mgRow2.rows[0].trace.outputWidth).toBe(3);
+    expect(mgRow2.rows[0].checks.count.verdict).toBe('pass');
+
+    const mirroredInc3 = checkPattern(pattern({
+      width: '4',
+      marker: '2',
+      rows: [{ ...emptyRow(), text: 'inc3 2sc inc3', expected: '8', mirror: true, edge: true, setup: 'uncounted' }],
+    }));
+    expect(mirroredInc3.rows[0].checks.mirror.verdict).toBe('pass');
+    expect(mirroredInc3.rows[0].checks.edge.verdict).toBe('fail');
+
+    const mismatched = checkPattern(pattern({
+      width: '4',
+      marker: '2',
+      rows: [{ ...emptyRow(), text: 'inc3 2sc inc', mirror: true, setup: 'uncounted' }],
+    }));
+    expect(mismatched.rows[0].checks.mirror.verdict).toBe('fail');
+    expect(mismatched.rows[0].findings[0].message).toContain('inc3');
+  });
+
+  it('repairs misplaced decreases via single dec shift for edgeDec and mirror', () => {
+    const edgeDecFix = suggestRepair(pattern({
+      width: '8',
+      rows: [{ ...emptyRow(), text: 'dec 3sc dec sc', expected: '6', edgeDec: true, setup: 'uncounted' }],
+    }), 0, 'left');
+    expect(edgeDecFix.status).toBe('safe');
+    expect(edgeDecFix.canApply).toBe(true);
+    expect(edgeDecFix.candidate?.move.kind).toBe('dec');
+    expect(edgeDecFix.candidate?.move.fromPosition).toBe(6);
+    expect(edgeDecFix.candidate?.move.toPosition).toBe(7);
+    expect(edgeDecFix.candidate?.proposedText).toBe('dec 4sc dec');
+
+    const mirrorDecFix = suggestRepair(pattern({
+      width: '10',
+      marker: '5',
+      rows: [{ ...emptyRow(), text: 'sc dec 5sc dec', mirror: true, setup: 'uncounted' }],
+    }), 0, 'right');
+    expect(mirrorDecFix.status).toBe('safe');
+    expect(mirrorDecFix.candidate?.move.kind).toBe('dec');
+    expect(mirrorDecFix.candidate?.proposedText).toBe('dec 6sc dec');
+
+    // Verify decrease shift works cleanly on RTL rows as well.
+    const rtlEdgeDec = suggestRepair(pattern({
+      width: '8',
+      direction: 'rtl',
+      rows: [{ ...emptyRow(), text: 'sc dec 3sc dec', edgeDec: true, setup: 'uncounted' }],
+    }), 0, 'left');
+    expect(rtlEdgeDec.status).toBe('safe');
+    expect(rtlEdgeDec.candidate?.proposedText).toBe('dec 4sc dec');
+  });
+
+  it('tracks multiple simultaneous markers and loses only the spanned marker', () => {
+    const multi = checkPattern(pattern({
+      width: '8',
+      marker: '2, 6',
+      rows: [{ ...emptyRow(), text: 'sc dec 5sc', expected: '7', setup: 'uncounted' }],
+    }));
+    expect(multi.stopped).toBeUndefined();
+    expect(multi.rows[0].trace.inputGaps).toEqual([2, 6]);
+    expect(multi.rows[0].trace.lostGaps.map(l => l.gap)).toEqual([2]);
+    expect(multi.rows[0].trace.outputGaps).toEqual([5]);
+    expect(multi.rows[0].findings).toHaveLength(1);
+    expect(multi.rows[0].findings[0].message).toContain('marker after stitch 2');
+
+    for (const badMarker of ['2, 2', '2, ', '2, 8', '0, 4']) {
+      expect(checkPattern(pattern({ width: '8', marker: badMarker, rows: [{ ...emptyRow(), text: '8sc' }] })).stopped?.code).toBe('marker');
+    }
+  });
+});

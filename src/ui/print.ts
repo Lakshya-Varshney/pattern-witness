@@ -6,6 +6,7 @@ import { dirWords, esc } from './escape';
 const PLAIN_US: Record<Stitch, string> = {
   sc: 'single crochet',
   inc: 'increase (2 sc in 1 stitch)',
+  inc3: '3-stitch increase (3 sc in 1 stitch)',
   dec: 'decrease (sc2tog)',
 };
 
@@ -21,6 +22,8 @@ function expandPlainUs(row: CheckedRow): string {
       parts.push(count === 1 ? 'sc 1' : `sc ${count}`);
     } else if (stitch === 'inc') {
       parts.push(count === 1 ? 'inc 1' : `inc in next ${count} sts`);
+    } else if (stitch === 'inc3') {
+      parts.push(count === 1 ? 'inc3 (3 sc in 1 st)' : `inc3 in next ${count} sts`);
     } else {
       parts.push(count === 1 ? 'dec 1 (sc2tog)' : `dec ${count} times`);
     }
@@ -34,8 +37,10 @@ function firstFailingIndex(report: Report): number {
     r.checks.count.verdict === 'fail'
     || r.checks.mirror.verdict === 'fail'
     || r.checks.edge.verdict === 'fail'
+    || r.checks.edgeDec.verdict === 'fail'
+    || r.checks.singleEdge.verdict === 'fail'
     || r.checks.mirror.verdict === 'unavailable'
-    || Boolean(r.trace.lostBy),
+    || r.trace.lostGaps.length > 0,
   );
   return idx === -1 ? report.rows.length - 1 : idx;
 }
@@ -54,11 +59,11 @@ function renderCard(
     const replaceNote = input?.replacement.trim()
       ? `Place replacement marker after stitch ${esc(input.replacement.trim())} before working. `
       : '';
-    const gapText = row.trace.lostBy
+    const gapText = row.trace.lostBy && row.trace.outputGaps.length === 0
       ? 'marker consumed by decrease'
-      : row.trace.outputGap === null
+      : row.trace.outputGaps.length === 0
         ? 'no marker'
-        : `marker after stitch ${row.trace.outputGap}`;
+        : `marker after stitch ${row.trace.outputGaps.join(', ')}${row.trace.lostGaps.length ? ` (lost: ${row.trace.lostGaps.map(l => l.gap).join(', ')})` : ''}`;
     const mirrorWarn = row.checks.mirror.verdict === 'unavailable'
       ? ` Mirror check unavailable (${esc(row.checks.mirror.message)})`
       : '';
@@ -82,7 +87,7 @@ function renderCard(
       <p><strong>${esc(subtitle)}</strong></p>
       <p>Foundation: ${esc(pattern.width)} stitches · Marker: ${markerText} · First direction: ${dirWords(pattern.direction)}</p>
       <p><em>Convention: Turning chains are uncounted in this notation.</em></p>
-      <p><em>US terms: sc = ${PLAIN_US.sc}; inc = ${PLAIN_US.inc}; dec = ${PLAIN_US.dec}.</em></p>
+      <p><em>US terms: sc = ${PLAIN_US.sc}; inc = ${PLAIN_US.inc}; inc3 = ${PLAIN_US.inc3}; dec = ${PLAIN_US.dec}.</em></p>
       <ol>${listItems}</ol>
       ${stoppedNotice}
       ${note ? `<p style="margin-top:10px"><strong>Note:</strong> ${esc(note)}</p>` : ''}

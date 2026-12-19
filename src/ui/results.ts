@@ -11,29 +11,29 @@ function badgeHtml(verdict: Verdict | 'loss' | 'blocked' | 'none', text?: string
 
 function renderMiniStrip(row: CheckedRow, highlightPos?: number, highlightKind?: 'from' | 'to' | 'loss'): string {
   const ops = [...row.trace.operations].sort((a, b) => Math.min(...a.inputs) - Math.min(...b.inputs));
-  const gap = row.trace.inputGap;
+  const gapSet = new Set(row.trace.inputGaps);
   let cells = '';
   for (const op of ops) {
     const sorted = [...op.inputs].sort((a, b) => a - b);
     const minPos = sorted[0];
     const maxPos = sorted[sorted.length - 1];
-    const isLostBy = row.trace.lostBy && minPos === Math.min(...row.trace.lostBy.inputs);
+    const isLostBy = row.trace.lostGaps.some(l => minPos === Math.min(...l.operation.inputs));
     const cls = [
       'mini-cell',
       sorted.length === 2 ? 'span-2' : '',
-      op.stitch === 'inc' ? 'inc' : op.stitch === 'dec' ? 'dec' : '',
+      op.stitch === 'inc' || op.stitch === 'inc3' ? 'inc' : op.stitch === 'dec' ? 'dec' : '',
       highlightPos !== undefined && sorted.includes(highlightPos) ? `mark-${highlightKind}` : '',
       isLostBy ? 'mark-loss' : '',
     ].filter(Boolean).join(' ');
     const posLabel = sorted.length === 2 ? `${minPos}–${maxPos}` : `${minPos}`;
     cells += `<span class="${cls}" title="Physical ${posLabel}: ${op.stitch}"><b>${posLabel}</b>${op.stitch}</span>`;
-    if (gap !== null && maxPos === gap) {
-      cells += `<span class="mini-gap" title="Input marker after stitch ${gap}">|${gap}</span>`;
+    if (gapSet.has(maxPos)) {
+      cells += `<span class="mini-gap" title="Input marker after stitch ${maxPos}">|${maxPos}</span>`;
     }
   }
-  const outLabel = row.trace.lostBy
+  const outLabel = row.trace.lostGaps.length && row.trace.outputGaps.length === 0
     ? `<span class="mini-lost">LOST</span>`
-    : `<span class="mini-out">out gap: ${row.trace.outputGap ?? 'none'}</span>`;
+    : `<span class="mini-out">out gap: ${row.trace.outputGaps.length ? row.trace.outputGaps.join(', ') : 'none'}${row.trace.lostGaps.length ? ` (lost: ${row.trace.lostGaps.map(l => l.gap).join(',')})` : ''}</span>`;
   return `<div class="mini-strip">${cells}${outLabel}</div>`;
 }
 
@@ -205,6 +205,22 @@ export function renderVerdictsHtml(
             </div>
             <p class="check-pill-msg">${esc(row.checks.edge.message)}</p>
           </div>
+          ${row.checks.edgeDec.verdict !== 'unchecked' ? `
+          <div class="check-pill" data-check="edgeDec" data-row="${row.number}">
+            <div class="check-pill-top">
+              <span>Edge decrease</span>
+              ${badgeHtml(row.checks.edgeDec.verdict)}
+            </div>
+            <p class="check-pill-msg">${esc(row.checks.edgeDec.message)}</p>
+          </div>` : ''}
+          ${row.checks.singleEdge.verdict !== 'unchecked' ? `
+          <div class="check-pill" data-check="singleEdge" data-row="${row.number}">
+            <div class="check-pill-top">
+              <span>Single edge</span>
+              ${badgeHtml(row.checks.singleEdge.verdict)}
+            </div>
+            <p class="check-pill-msg">${esc(row.checks.singleEdge.message)}</p>
+          </div>` : ''}
         </div>
         ${findingsHtml}
       </div>
@@ -271,6 +287,9 @@ export function renderRepairHtml(
         ? `<p class="panel-note">Unchanged existing findings remaining visible: ${c.unchangedFindings.length}.</p>`
         : '';
 
+      const moveDesc = c.move.kind === 'dec'
+        ? `move dec #${c.move.fromPosition}–${c.move.fromPosition + 1} → #${c.move.toPosition}–${c.move.toPosition + 1}`
+        : `move inc #${c.move.fromPosition} → #${c.move.toPosition}`;
       detailHtml = `
         <div class="repair-diff-grid">
           <div class="code-compare">
@@ -278,7 +297,7 @@ export function renderRepairHtml(
             ${esc(c.originalText)}
           </div>
           <div class="code-compare">
-            <small>Proposed row ${c.row} (move inc #${c.move.fromPosition} → #${c.move.toPosition})</small>
+            <small>Proposed row ${c.row} (${moveDesc})</small>
             ${esc(c.proposedText)}
           </div>
         </div>
@@ -322,7 +341,7 @@ export function renderRepairHtml(
                 <tbody>
                   ${repair.evaluatedSwaps.map(s => `
                     <tr>
-                      <td><code>#${s.fromPosition} → #${s.toPosition}</code></td>
+                      <td><code>${s.kind === 'dec' ? `dec #${s.fromPosition}–${s.fromPosition + 1} → #${s.toPosition}–${s.toPosition + 1}` : `#${s.fromPosition} → #${s.toPosition}`}</code></td>
                       <td><code>${esc(s.proposedText)}</code></td>
                       <td>${badgeHtml(s.status === 'safe' ? 'pass' : 'blocked', s.status)}</td>
                       <td>${esc(s.summary)}</td>
@@ -356,7 +375,7 @@ export function renderRepairHtml(
     <div class="panel">
       <div class="panel-header">
         <h2 class="panel-title">Repair replay</h2>
-        <span class="panel-note" style="margin:0">Single-increase swap replayed from foundation</span>
+        <span class="panel-note" style="margin:0">Single-increase or single-decrease move replayed from foundation</span>
       </div>
       <div class="repair-controls">
         <label for="repair-row-select"><strong>Target row</strong></label>
