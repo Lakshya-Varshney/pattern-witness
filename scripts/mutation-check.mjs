@@ -83,6 +83,54 @@ const mutations = [
     target: 'const origin = finding.markerOrigin;',
     replacement: 'const origin = undefined;',
   },
+  {
+    name: 'Drop shared-ancestor classification in stitch lineage',
+    file: 'src/core/lineage.ts',
+    target: ": tracedOutputs.length > 1\n          ? 'shared'",
+    replacement: ": false\n          ? 'shared'",
+  },
+  {
+    name: 'Skip witness file version check',
+    file: 'src/core/witness-file.ts',
+    target: 'if (parsed.version !== WITNESS_CASE_VERSION) {',
+    replacement: 'if (false) {',
+  },
+  {
+    name: 'Merge same-gap replacement marker with original placement',
+    file: 'src/core/marker-journey.ts',
+    target: 'id: `r${row.number}:g${gap}`,',
+    replacement: 'id: `r0:g${gap}`,',
+  },
+  {
+    name: 'Drop silent shaping placement diff in baseline compare',
+    file: 'src/core/baseline.ts',
+    target: 'if (!removed.length && !added.length) return undefined;',
+    replacement: 'if (true) return undefined;',
+  },
+  {
+    name: 'Omit earlier marker losses in replacement preview',
+    file: 'src/core/replacement-preview.ts',
+    target: "if (f.kind === 'loss') earlierLosses.push(f);",
+    replacement: 'if (false) earlierLosses.push(f);',
+  },
+  {
+    name: 'Flip net stitch delta sign in balance audit',
+    file: 'src/core/balance.ts',
+    target: 'delta: row.trace.outputWidth - row.trace.inputWidth,',
+    replacement: 'delta: row.trace.inputWidth - row.trace.outputWidth,',
+  },
+  {
+    name: 'Break repeat normalizer grouping count',
+    file: 'src/core/op-audit.ts',
+    target: 'parts.push(count === 1 ? stitch : `${count}${stitch}`);',
+    replacement: 'parts.push(stitch);',
+  },
+  {
+    name: 'Drop stacked shaping detection in cadence analysis',
+    file: 'src/core/cadence.ts',
+    target: "if (prevStitch && op.stitch !== 'sc') {",
+    replacement: 'if (false) {',
+  },
 ];
 
 function copyDir(src, dest) {
