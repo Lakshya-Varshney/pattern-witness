@@ -1,0 +1,208 @@
+import type { CheckedRow, PatternInput, Stitch } from '../core/model';
+import type { RepairResult } from '../core/repair';
+import { dirLabel, esc } from './escape';
+
+export interface Selection {
+  row: number;
+  positions: number[];
+  instruction?: number;
+  findingIndex?: number;
+  source?: 'finding' | 'diagram' | 'token';
+}
+
+const SYMBOLS: Record<Stitch, string> = {
+  sc: '×',
+  inc: '∨',
+  dec: '∧',
+};
+
+function groupWrittenTokens(row: CheckedRow): {
+  token: string;
+  start: number;
+  end: number;
+  instructions: number[];
+  positions: number[];
+  stitch: Stitch;
+}[] {
+  const groups: {
+    token: string;
+    start: number;
+    end: number;
+    instructions: number[];
+    positions: number[];
+    stitch: Stitch;
+  }[] = [];
+
+  for (const op of row.trace.operations) {
+    const last = groups[groups.length - 1];
+    if (last && last.start === op.source.start && last.end === op.source.end) {
+      last.instructions.push(op.instruction);
+      last.positions.push(...op.inputs);
+    } else {
+      groups.push({
+        token: op.source.token,
+        start: op.source.start,
+        end: op.source.end,
+        instructions: [op.instruction],
+        positions: [...op.inputs],
+        stitch: op.stitch,
+      });
+    }
+  }
+  return groups;
+}
+
+export function renderDiagramHtml(
+  pattern: PatternInput,
+  rows: CheckedRow[],
+  selection: Selection | null,
+  repair: RepairResult | null,
+): string {
+  if (!rows.length) {
+    return `
+      <div class="panel">
+        <div class="panel-header"><h2 class="panel-title">Physical fabric diagram</h2></div>
+        <p class="panel-note">No rows could be traced yet. Fix the input error above to inspect physical stitch positions.</p>
+      </div>
+    `;
+  }
+
+  const swapRow = repair?.candidate?.row;
+  const swapFrom = repair?.candidate?.move.fromPosition;
+  const swapTo = repair?.candidate?.move.toPosition;
+
+  const rowsHtml = rows.map(row => {
+    const input = pattern.rows[row.number - 1];
+    const gap = row.trace.inputGap;
+    const opsPhysical = [...row.trace.operations].sort(
+      (a, b) => Math.min(...a.inputs) - Math.min(...b.inputs),
+    );
+    const errorPositions = new Set<number>();
+    for (const f of row.findings) {
+      if (f.kind === 'fail' && f.positions) {
+        for (const p of f.positions) errorPositions.add(p);
+      }
+    }
+
+    const selectedPositions = new Set(selection && selection.row === row.number ? selection.positions : []);
+
+    let cells = '';
+    for (const op of opsPhysical) {
+      const sortedInputs = [...op.inputs].sort((a, b) => a - b);
+      const minPos = sortedInputs[0];
+      const maxPos = sortedInputs[sortedInputs.length - 1];
+      const isSelected = sortedInputs.some(p => selectedPositions.has(p))
+        || (selection?.row === row.number && selection.instruction === op.instruction);
+      const isError = !isSelected && sortedInputs.some(p => errorPositions.has(p));
+      const isSwapFrom = swapRow === row.number && minPos === swapFrom;
+      const isSwapTo = swapRow === row.number && minPos === swapTo;
+
+      const classes = [
+        'fabric-cell',
+        `stitch-${op.stitch}`,
+        sortedInputs.length === 2 ? 'span-2' : '',
+        isSelected ? 'highlighted' : '',
+        isError ? 'error-highlight' : '',
+        isSwapFrom ? 'swap-from' : '',
+        isSwapTo ? 'swap-to' : '',
+      ].filter(Boolean).join(' ');
+
+      const posLabel = sortedInputs.length === 2 ? `${minPos}–${maxPos}` : `${minPos}`;
+      const outputsLabel = op.outputs.length === 2 ? '→2' : '';
+
+      cells += `
+        <button
+          type="button"
+          class="${classes}"
+          data-action="select-cell"
+          data-row="${row.number}"
+          data-instruction="${op.instruction}"
+          data-positions="${sortedInputs.join(',')}"
+          title="Physical ${posLabel}: ${op.stitch} (written instruction #${op.instruction} from token ${esc(op.source.token)})"
+        >
+          <div class="fabric-pos">#${posLabel}</div>
+          <div class="fabric-sym">${SYMBOLS[op.stitch]}</div>
+          <div class="fabric-label">${op.stitch}${outputsLabel}</div>
+        </button>
+      `;
+
+      // Render marker divider after the gap stitch unless the current decrease spans across it.
+      if (gap !== null && maxPos === gap) {
+        cells += `<div class="gap-divider" data-gap="gap ${gap}" aria-label="Marker after stitch ${gap}"></div>`;
+      }
+    }
+
+    const tokenGroups = groupWrittenTokens(row);
+    const tokensHtml = tokenGroups.map(g => {
+      const isSelected = selection?.row === row.number && (
+        (selection.instruction !== undefined && g.instructions.includes(selection.instruction))
+        || g.positions.some(p => selectedPositions.has(p))
+      );
+      const isError = !isSelected && g.positions.some(p => errorPositions.has(p));
+      const classes = [
+        'token-chip',
+        isSelected ? 'highlighted' : '',
+        isError ? 'error-highlight' : '',
+      ].filter(Boolean).join(' ');
+      const uniquePos = [...new Set(g.positions)].sort((a, b) => a - b);
+
+      return `
+        <button
+          type="button"
+          class="${classes}"
+          data-action="select-token"
+          data-row="${row.number}"
+          data-instruction="${g.instructions[0]}"
+          data-positions="${uniquePos.join(',')}"
+          title="Maps to physical stitch ${uniquePos.join(', ')}"
+        >${esc(g.token)}</button>
+      `;
+    }).join('');
+
+    const gapInfo = row.trace.lostBy
+      ? `<span class="gap-lost-tag">Marker lost across ${[...row.trace.lostBy.inputs].sort((a, b) => a - b).join('–')}</span>`
+      : `Output gap: <strong>${row.trace.outputGap === null ? 'none' : `after ${row.trace.outputGap}`}</strong>`;
+
+    const replacementNote = input?.replacement.trim()
+      ? ` · Replacement input marker: after ${esc(input.replacement.trim())}`
+      : '';
+
+    return `
+      <div class="diagram-row" data-diagram-row="${row.number}">
+        <div class="diagram-row-head">
+          <div>
+            <strong>Row ${row.number}</strong>
+            <span class="dir-pill">${dirLabel(row.trace.direction)}</span>
+            <span class="panel-note">In: ${row.trace.inputWidth} → Out: <strong>${row.trace.outputWidth}</strong>${replacementNote}</span>
+          </div>
+          <div>${gapInfo}</div>
+        </div>
+        <div class="diagram-scroll">
+          <div class="fabric-strip" role="group" aria-label="Row ${row.number} physical fabric order">
+            ${cells}
+          </div>
+        </div>
+        <div class="written-tokens">
+          <span class="written-tokens-label">Written (${dirLabel(row.trace.direction)}):</span>
+          ${tokensHtml}
+        </div>
+      </div>
+    `;
+  }).join('');
+
+  return `
+    <div class="panel">
+      <div class="panel-header">
+        <h2 class="panel-title">Physical fabric diagram</h2>
+        <span class="panel-note" style="margin:0">Fixed left-to-right stitch positions</span>
+      </div>
+      <div class="chart-key" aria-label="Chart symbol key">
+        <span><span class="key-sym">×</span> sc (1→1)</span>
+        <span><span class="key-sym">∨</span> inc (1→2)</span>
+        <span><span class="key-sym">∧</span> dec (2→1)</span>
+        <span><span class="key-marker"></span> marker gap</span>
+      </div>
+      ${rowsHtml}
+    </div>
+  `;
+}

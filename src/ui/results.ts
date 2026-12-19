@@ -1,0 +1,231 @@
+import type { PatternInput, Report, Side, Verdict } from '../core/model';
+import type { RepairResult } from '../core/repair';
+import type { Selection } from './diagram';
+import { dirLabel, esc } from './escape';
+
+function badgeHtml(verdict: Verdict | 'loss' | 'blocked' | 'none', text?: string): string {
+  const label = text ?? verdict;
+  return `<span class="badge badge-${verdict}">${esc(label)}</span>`;
+}
+
+export function renderVerdictsHtml(
+  pattern: PatternInput,
+  report: Report,
+  selection: Selection | null,
+): string {
+  let stoppedHtml = '';
+  if (report.stopped) {
+    const s = report.stopped;
+    const locParts = [];
+    if (s.row > 0) locParts.push(`Row ${s.row}`);
+    else locParts.push('Foundation setup');
+    if (s.source) locParts.push(`token “${esc(s.source.token)}” at chars ${s.source.start + 1}–${s.source.end}`);
+    if (s.positions?.length) locParts.push(`physical stitches ${s.positions.join(', ')}`);
+    stoppedHtml = `
+      <div class="stopped-banner" role="alert">
+        <strong>Tracing stopped — ${locParts.join(' · ')}</strong>
+        ${esc(s.message)}
+        ${s.source ? ` <span class="stopped-token">${esc(s.source.token)}</span>` : ''}
+      </div>
+    `;
+  }
+
+  const rowsHtml = report.rows.map(row => {
+    const findingsHtml = row.findings.length
+      ? `
+        <div class="findings-list">
+          ${row.findings.map((f, fi) => {
+            const isSelected = selection?.row === row.number && selection.findingIndex === fi;
+            const posText = f.positions?.length
+              ? `Physical ${f.positions.length === 1 ? 'stitch' : 'stitches'} ${[...f.positions].sort((a, b) => a - b).join('–')}`
+              : '';
+            const instText = f.operation
+              ? `Instruction #${f.operation.instruction} (${f.operation.source.token})`
+              : f.source ? `Token ${f.source.token}` : '';
+            const meta = [posText, instText].filter(Boolean).join(' · ');
+            const posAttr = f.positions ? [...f.positions].sort((a, b) => a - b).join(',') : '';
+            const instAttr = f.operation ? String(f.operation.instruction) : '';
+
+            return `
+              <button
+                type="button"
+                class="finding-btn ${isSelected ? 'selected' : ''}"
+                data-action="select-finding"
+                data-row="${row.number}"
+                data-finding-index="${fi}"
+                data-positions="${posAttr}"
+                data-instruction="${instAttr}"
+              >
+                ${badgeHtml(f.kind, f.rule)}
+                <span class="finding-body">
+                  ${esc(f.message)}
+                  ${meta ? `<span class="finding-sub">${esc(meta)}</span>` : ''}
+                </span>
+              </button>
+            `;
+          }).join('')}
+        </div>
+      `
+      : '';
+
+    return `
+      <div class="row-verdict-box" data-verdict-row="${row.number}">
+        <div class="row-verdict-head">
+          <div>
+            <strong>Row ${row.number}</strong>
+            <span class="dir-pill">${dirLabel(row.trace.direction)}</span>
+            <span class="panel-note" style="margin-left:6px">
+              <code>${esc(pattern.rows[row.number - 1]?.text ?? '')}</code>
+            </span>
+          </div>
+          <span class="panel-note" style="margin:0">${row.trace.outputWidth} output sts</span>
+        </div>
+        <div class="check-pills">
+          <div class="check-pill" data-check="count" data-row="${row.number}">
+            <div class="check-pill-top">
+              <span>Count</span>
+              ${badgeHtml(row.checks.count.verdict)}
+            </div>
+            <p class="check-pill-msg">${esc(row.checks.count.message)}</p>
+          </div>
+          <div class="check-pill" data-check="mirror" data-row="${row.number}">
+            <div class="check-pill-top">
+              <span>Mirror shaping</span>
+              ${badgeHtml(row.checks.mirror.verdict)}
+            </div>
+            <p class="check-pill-msg">${esc(row.checks.mirror.message)}</p>
+          </div>
+          <div class="check-pill" data-check="edge" data-row="${row.number}">
+            <div class="check-pill-top">
+              <span>Exact-edge</span>
+              ${badgeHtml(row.checks.edge.verdict)}
+            </div>
+            <p class="check-pill-msg">${esc(row.checks.edge.message)}</p>
+          </div>
+        </div>
+        ${findingsHtml}
+      </div>
+    `;
+  }).join('');
+
+  return `
+    <div class="panel">
+      <div class="panel-header">
+        <h2 class="panel-title">Checks &amp; findings</h2>
+        <span class="panel-note" style="margin:0">Click a finding to highlight its stitch</span>
+      </div>
+      ${stoppedHtml}
+      <div class="verdict-summary-grid">${rowsHtml}</div>
+      <div class="scope-footnote">
+        <strong>Claim scope:</strong> Verdicts apply strictly to the declared rule(s) on this entered excerpt with uncounted turning chains. Passing a rule does not certify the whole crochet pattern.
+      </div>
+    </div>
+  `;
+}
+
+export function renderRepairHtml(
+  report: Report,
+  repairRowIndex: number,
+  preserve: Side,
+  repair: RepairResult | null,
+): string {
+  const rowOptions = report.rows.map(r => (
+    `<option value="${r.number - 1}" ${r.number - 1 === repairRowIndex ? 'selected' : ''}>Row ${r.number}</option>`
+  )).join('');
+
+  let bodyHtml = '';
+  if (!report.rows.length) {
+    bodyHtml = `<p class="panel-note">Repair replay runs after at least one valid row is traced.</p>`;
+  } else if (repair) {
+    const statusBadge =
+      repair.status === 'safe' ? badgeHtml('pass', 'Safe to apply')
+      : repair.status === 'blocked' ? badgeHtml('blocked', 'Blocked — downstream regression')
+      : repair.status === 'already-passing' ? badgeHtml('pass', 'Already passing')
+      : repair.status === 'unavailable' ? badgeHtml('unavailable', 'Unavailable')
+      : badgeHtml('none', 'No single-move fix');
+
+    let detailHtml = '';
+    if (repair.candidate) {
+      const c = repair.candidate;
+      const markerItems = c.markerChanges.map(mc => (
+        `<li>Row ${mc.row} ${mc.field === 'inputGap' ? 'input gap' : 'output gap'}: <code>${mc.before ?? 'none'}</code> → <code>${mc.after ?? 'none'}</code></li>`
+      ));
+      const checkItems = c.checkChanges.map(cc => {
+        const ruleName = cc.rule === 'mirror' ? 'mirror shaping' : cc.rule === 'edge' ? 'exact-edge' : 'count';
+        const tag = cc.regressed ? ' <strong>(regression)</strong>' : '';
+        return `<li>Row ${cc.row} ${ruleName}: <code>${cc.before}</code> → <code>${cc.after}</code>${tag}</li>`;
+      });
+      const regressionItems = c.regressions.map(reg => (
+        `<li><strong>Row ${reg.row} (${reg.rule}):</strong> ${esc(reg.message)}</li>`
+      ));
+      const unchangedNote = c.unchangedFindings.length
+        ? `<p class="panel-note">Unchanged existing findings remaining visible: ${c.unchangedFindings.length}.</p>`
+        : '';
+
+      detailHtml = `
+        <div class="repair-diff-grid">
+          <div class="code-compare">
+            <small>Original row ${c.row}</small>
+            ${esc(c.originalText)}
+          </div>
+          <div class="code-compare">
+            <small>Proposed row ${c.row} (move inc #${c.move.fromPosition} → #${c.move.toPosition})</small>
+            ${esc(c.proposedText)}
+          </div>
+        </div>
+        ${regressionItems.length ? `<div><strong>Downstream consequences:</strong><ul class="replay-list">${regressionItems.join('')}</ul></div>` : ''}
+        ${markerItems.length ? `<div style="margin-top:8px"><strong>Marker shifts across replay:</strong><ul class="replay-list">${markerItems.join('')}</ul></div>` : ''}
+        ${checkItems.length ? `<div style="margin-top:8px"><strong>Verdict changes across replay:</strong><ul class="replay-list">${checkItems.join('')}</ul></div>` : ''}
+        ${unchangedNote}
+        <div style="margin-top:12px; display:flex; flex-wrap:wrap; gap:10px; align-items:center;">
+          <button
+            type="button"
+            class="btn ${repair.canApply ? 'btn-safe' : ''}"
+            data-action="apply-repair"
+            ${repair.canApply ? '' : 'disabled'}
+          >${repair.canApply ? 'Apply verified repair' : 'Apply blocked'}</button>
+          <span class="panel-note" style="margin:0">
+            ${repair.canApply
+              ? 'Applying updates row text explicitly and re-runs all checks.'
+              : 'Resolve downstream regressions before applying.'}
+          </span>
+        </div>
+      `;
+    } else if (repair.partialFixes.length) {
+      const partialList = repair.partialFixes.map(pf => (
+        `<li><strong>${pf.rule === 'mirror' ? 'Mirror shaping' : 'Exact-edge'} alone:</strong> move inc #${pf.fromPosition} → #${pf.toPosition} (<code>${esc(pf.proposedText)}</code>)</li>`
+      )).join('');
+      detailHtml = `<div style="margin-top:8px"><strong>Conflicting single-rule moves (not applied):</strong><ul class="replay-list">${partialList}</ul></div>`;
+    }
+
+    bodyHtml = `
+      <div class="repair-box ${repair.status}" data-repair-status="${repair.status}">
+        <div style="display:flex; flex-wrap:wrap; justify-content:space-between; gap:8px; align-items:center; margin-bottom:6px;">
+          <strong>Row ${repair.row} repair replay</strong>
+          ${statusBadge}
+        </div>
+        <p style="margin:0; font-size:13px;">${esc(repair.reason)}</p>
+        ${detailHtml}
+      </div>
+    `;
+  }
+
+  return `
+    <div class="panel">
+      <div class="panel-header">
+        <h2 class="panel-title">Repair replay</h2>
+        <span class="panel-note" style="margin:0">Single-increase swap replayed from foundation</span>
+      </div>
+      <div class="repair-controls">
+        <label for="repair-row-select"><strong>Target row</strong></label>
+        <select id="repair-row-select" data-field="repair-row" ${report.rows.length ? '' : 'disabled'}>${rowOptions}</select>
+        <label for="repair-preserve-select"><strong>Preserve side</strong></label>
+        <select id="repair-preserve-select" data-field="repair-preserve">
+          <option value="left" ${preserve === 'left' ? 'selected' : ''}>Left side</option>
+          <option value="right" ${preserve === 'right' ? 'selected' : ''}>Right side</option>
+        </select>
+      </div>
+      ${bodyHtml}
+    </div>
+  `;
+}
