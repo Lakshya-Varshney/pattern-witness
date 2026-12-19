@@ -134,6 +134,86 @@ try {
   assert.doesNotMatch(await baseline.innerText(), /No new failures/);
   assert.equal(await baseline.getByRole('button', { name: 'Print witness' }).count(), 0);
   await rowText.fill('sc inc 5sc inc');
+
+  // Rule Lab: verify acceptance counts, direction invariance, mobile width, Predict, and draft/baseline preservation.
+  const openLab = page.getByRole('button', { name: 'Rule Lab' });
+  await openLab.focus();
+  await page.keyboard.press('Enter');
+  const labDialog = page.getByRole('dialog', { name: 'Rule Lab' });
+  await labDialog.waitFor();
+  assert.match(await labDialog.locator('[data-lab-totals]').innerText(), /28 pairs[\s\S]*Mirror shaping pass: 4[\s\S]*Exact-edge widening pass: 1[\s\S]*Both: 1/);
+  await labDialog.locator('[data-action="lab-select-pair"][data-a="2"][data-b="7"]').click();
+  assert.match(await labDialog.locator('[data-lab-detail]').innerText(), /MIR/);
+  await labDialog.locator('[data-action="lab-select-pair"][data-a="1"][data-b="8"]').click();
+  assert.match(await labDialog.locator('[data-lab-detail]').innerText(), /BOTH/);
+  await labDialog.locator('[data-action="lab-select-pair"][data-a="2"][data-b="6"]').click();
+  assert.equal(await labDialog.locator('[data-lab-row-text]').innerText(), 'sc inc 3sc inc 2sc');
+  await labDialog.locator('#lab-dir-select').selectOption('rtl');
+  assert.equal(await labDialog.locator('[data-lab-row-text]').innerText(), '2sc inc 3sc inc sc');
+  assert.match(await labDialog.locator('[data-lab-detail]').innerText(), /Physical positions 2 and 6/);
+  await labDialog.locator('#lab-width-select').selectOption('7');
+  await labDialog.locator('#lab-gap-select').selectOption('3');
+  assert.match(await labDialog.locator('[data-lab-totals]').innerText(), /21 pairs[\s\S]*Mirror shaping pass: 3[\s\S]*Exact-edge widening pass: 1[\s\S]*Both: 0/);
+  assert.match(await labDialog.innerText(), /Conflict in this setup/);
+  await labDialog.locator('[data-field="lab-prediction"][data-challenge-id="mirror-not-edge"][value="mirror-only"]').check();
+  await labDialog.locator('[data-action="lab-reveal"][data-challenge-id="mirror-not-edge"]').click();
+  assert.match(await labDialog.locator('[data-lab-challenge="mirror-not-edge"] .lab-reveal').innerText(), /Match\./);
+  await labDialog.locator('[data-action="lab-reveal"][data-challenge-id="odd-conflict"]').click();
+  assert.match(await labDialog.locator('[data-lab-challenge="odd-conflict"] .lab-reveal').innerText(), /0 pairs pass both/);
+  await labDialog.locator('[data-action="lab-reset-all-challenges"]').click();
+  assert.equal(await labDialog.locator('.lab-reveal').count(), 0);
+  await page.setViewportSize({ width: 390, height: 844 });
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  await page.keyboard.press('Escape');
+  await labDialog.waitFor({ state: 'hidden' });
+  assert.equal(await openLab.evaluate(el => el === document.activeElement), true);
+  assert.equal(await rowText.inputValue(), 'sc inc 5sc inc');
+  assert.equal(await baseline.locator('[data-baseline-status="compared"]').count(), 1);
+  assert.equal(await page.getByRole('button', { name: 'Undo', exact: true }).isDisabled(), false);
+  console.log('PASS: Rule Lab classifies pairs, explains width-7 conflict, runs Predict, fits 390px, and preserves draft/baseline/undo');
+
+  // Witness round-trip: export downloaded JSON, reopen in a fresh browser context, verify links + print + rejection safety.
+  const [download] = await Promise.all([
+    page.waitForEvent('download'),
+    baseline.getByRole('button', { name: 'Download witness case' }).click(),
+  ]);
+  const witnessPath = await download.path();
+  assert.ok(witnessPath, 'Expected downloaded witness file path');
+  const freshContext = await browser.newContext({ viewport: { width: 1440, height: 1000 }, serviceWorkers: 'block' });
+  const freshPage = await freshContext.newPage();
+  const freshErrors = [];
+  freshPage.on('pageerror', error => freshErrors.push(error.message));
+  freshPage.on('console', message => { if (message.type() === 'error') freshErrors.push(message.text()); });
+  await freshPage.route('**/*', route => externalOrigin(route.request().url()) ? route.abort() : route.continue());
+  await freshPage.goto(url);
+  const freshBaseline = freshPage.locator('#baseline-slot');
+  await freshBaseline.locator('input[data-field="witness-file"]').setInputFiles(witnessPath);
+  await freshBaseline.locator('[data-baseline-status="compared"]').waitFor();
+  assert.match(await freshBaseline.innerText(), /All output counts match the baseline/);
+  assert.match(await freshBaseline.innerText(), /First new consequence in row 2/);
+  assert.match(await freshBaseline.locator('[data-baseline-row="1"]').innerText(), /Output gap 8 → 7/);
+  await freshBaseline.getByRole('button', { name: /consumes the marker/ }).click();
+  await freshPage.locator('[data-diagram-row="2"] .fabric-cell.highlighted[data-positions="7,8"][data-instruction="2"]').waitFor();
+  assert.equal(await freshPage.locator('[data-diagram-row="2"] .token-chip.highlighted').innerText(), '2dec');
+  const freshJourney = freshPage.locator('[data-marker-journey]');
+  assert.match(await freshJourney.innerText(), /in gap 6 → out gap 7[\s\S]*SURVIVED[\s\S]*in gap 7 → consumed[\s\S]*CONSUMED/);
+  assert.match(await freshJourney.innerText(), /2dec[\s\S]*physical 7–8/);
+  await freshBaseline.getByRole('button', { name: 'Print witness' }).click();
+  await freshPage.getByRole('dialog', { name: 'Printable comparison witness' }).waitFor();
+  await freshPage.keyboard.press('Escape');
+  await freshBaseline.locator('input[data-field="witness-file"]').setInputFiles({
+    name: 'bad-version.json',
+    mimeType: 'application/json',
+    buffer: Buffer.from(JSON.stringify({ format: 'pattern-witness-case', version: 99, baseline: {}, draft: {} })),
+  });
+  assert.match(await freshBaseline.locator('.json-error').innerText(), /Unsupported witness version/);
+  assert.equal(await freshPage.locator('[data-field="row-text"][data-index="0"]').inputValue(), 'sc inc 5sc inc');
+  assert.equal(await freshBaseline.locator('[data-baseline-status="compared"]').count(), 1);
+  assert.deepEqual(freshErrors, []);
+  await freshContext.close();
+  console.log('PASS: witness file reopens in a fresh browser context, links marker journey, prints, and rejects bad versions safely');
+
   await page.setViewportSize({ width: 390, height: 844 });
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
   await page.setViewportSize({ width: 1440, height: 1000 });
@@ -141,6 +221,18 @@ try {
   await baseline.getByRole('button', { name: 'Pin baseline' }).waitFor();
   assert.equal(await rowText.inputValue(), 'sc inc 5sc inc');
   console.log('PASS: baseline links count-preserving marker loss, prints on one A4 or Letter page, and handles undo and invalid drafts');
+
+  await page.locator('#example-select').selectOption('marker-loss-and-replace');
+  const journeySelect = page.locator('#marker-journey-select');
+  assert.equal(await journeySelect.locator('option').count(), 2);
+  await journeySelect.selectOption('r3:g4');
+  assert.match(await page.locator('[data-journey-end]').innerText(), /No more traced rows follow this marker/);
+  await page.locator('#example-select').selectOption('multi-marker-raglan');
+  assert.equal(await journeySelect.locator('option').count(), 2);
+  assert.match(await page.locator('[data-marker-journey]').innerText(), /in gap 2 → consumed/);
+  await journeySelect.selectOption('r0:g6');
+  assert.match(await page.locator('[data-marker-journey]').innerText(), /in gap 6 → out gap 5/);
+  console.log('PASS: marker journey separates same-gap replacements and distinguishes multi-marker loss vs survival');
 
   await page.getByRole('button', { name: 'Import / export JSON' }).click();
   const json = page.getByRole('textbox', { name: 'Pattern JSON' });
