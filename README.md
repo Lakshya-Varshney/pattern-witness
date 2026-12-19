@@ -33,23 +33,6 @@ npm run build
 npm run preview
 ```
 
-## One-Minute Judge Demo
-
-Use the **60s judge tour** pill bar at the top of the app (or the **Example** dropdown) to jump directly between the four key rubric states:
-
-1. **Open the built app** (`npm run preview` → open the printed local URL). It starts on an **8-stitch foundation** with a marker after stitch **4**, left-to-right row `sc inc 4sc inc sc` (**increases at physical 2 and 7**, **output count 10**), **Mirror shaping** ON.
-   - Expected verdict: **Count: PASS (10)**, **Mirror shaping: PASS** (*"Increases mirror around the marker."*), **Exact-edge: UNCHECKED**.
-2. **Switch the declared rule** on the unchanged row: click **Switch to exact-edge** right in the Row 1 verdict header (or toggle the checkboxes in the left column).
-   - Verdict changes immediately to **Exact-edge: FAIL** (*"Use an increase at each edge and single crochet everywhere between."*) while **Count remains 10 (PASS)**. Repair replay reports **No single-move fix** because both increases sit one stitch inward. Expand the **Audit log** line to verify every scanned candidate swap pair.
-3. **Edit and link a finding**: turn **Mirror shaping** back on, uncheck **Exact-edge widening**, and edit the row to `2sc inc 3sc inc sc` (increases at 3 and 7, still 10 outputs). Click the failing **mirror** finding to highlight physical stitch **#7** in the fixed left-to-right fabric diagram and the matching `inc` token in working order simultaneously.
-4. **Apply a verified safe repair**: keep **Preserve side: Left side**. Repair replay displays the **Before / After** mini stitch strip moving physical stitch **7 → 6** (`2sc inc 2sc inc 2sc`). Click **Apply verified repair** (explicit user action); mirror shaping flips to **PASS**.
-5. **Inspect a blocked downstream regression (3 rows)**: click **"3. Blocked marker loss (3 rows)"**.
-   - Row 1 (`inc 3sc inc 3sc`, gap 6, exact-edge) would pass locally by moving increase **5 → 8** (`inc 6sc inc`).
-   - Visual **Before / After** replay strips show Row 1's output gap shifting **8 → 7**, Row 2's decrease (`2sc dec 6sc`, worked R → L over physical stitches **7–8**) consuming the marker (highlighted **LOST**), and Row 3 losing its marker completely.
-   - Row 2's mirror verdict changes **fail → unavailable**, Row 3's changes **pass → unavailable**, and **Apply blocked** stays disabled.
-6. **Inspect conflicting rules, invalid inputs, & JSON import**: click **"4. Conflicting rules (gap 3)"** (width 8, gap 3, `inc 5sc inc sc` — moving 7 → 6 fixes mirror while 7 → 8 fixes exact-edge), try **"Bad input: unsupported stitch token (dc)"** and **"Bad input: oversized repeat (201sc)"**, or click **Import / export JSON** to paste any hostile/malformed JSON input (or load a file from `examples/`).
-7. **Copy report or print sampler card**: click **Copy report** for a scoped plain-text verdict summary, or **Print sampler card** for plain US single-crochet instructions through the first failing row alongside the uncounted turning-chain convention. When a candidate repair exists, original and proposed cards appear side by side (marked *verified safe* or *BLOCKED*).
-
 ## Notation & Input Limits
 
 | Input | Rule |
