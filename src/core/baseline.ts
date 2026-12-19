@@ -1,12 +1,25 @@
 import { checkPattern } from './check';
 import { clonePattern } from './examples';
-import type { Finding, PatternInput, Report } from './model';
+import type { CheckedRow, Finding, PatternInput, Report, Stitch } from './model';
 import { compareReports } from './repair-diff';
 import type { CheckChange, MarkerChange, Regression } from './repair';
 
 export interface BaselineSnapshot {
   pattern: PatternInput;
   report: Report;
+}
+
+export interface ShapingFootprint {
+  stitch: Exclude<Stitch, 'sc'>;
+  positions: number[];
+  instruction: number;
+  token: string;
+}
+
+export interface PlacementDiff {
+  row: number;
+  removed: ShapingFootprint[];
+  added: ShapingFootprint[];
 }
 
 interface ComparedRow {
@@ -16,6 +29,40 @@ interface ComparedRow {
   afterCount: number;
   markerChanges: MarkerChange[];
   checkChanges: CheckChange[];
+  placementDiff?: PlacementDiff;
+}
+
+function shapingFootprints(row: CheckedRow): Map<string, ShapingFootprint> {
+  const map = new Map<string, ShapingFootprint>();
+  for (const op of row.trace.operations) {
+    if (op.stitch === 'sc') continue;
+    const positions = [...op.inputs].sort((a, b) => a - b);
+    const key = `${op.stitch}:${positions.join(',')}`;
+    map.set(key, {
+      stitch: op.stitch,
+      positions,
+      instruction: op.instruction,
+      token: op.source.token,
+    });
+  }
+  return map;
+}
+
+function computePlacementDiff(beforeRow: CheckedRow, afterRow: CheckedRow): PlacementDiff | undefined {
+  const before = shapingFootprints(beforeRow);
+  const after = shapingFootprints(afterRow);
+  const removed: ShapingFootprint[] = [];
+  const added: ShapingFootprint[] = [];
+  for (const [key, item] of before) {
+    if (!after.has(key)) removed.push(item);
+  }
+  for (const [key, item] of after) {
+    if (!before.has(key)) added.push(item);
+  }
+  if (!removed.length && !added.length) return undefined;
+  removed.sort((a, b) => a.positions[0] - b.positions[0]);
+  added.sort((a, b) => a.positions[0] - b.positions[0]);
+  return { row: afterRow.number, removed, added };
 }
 
 export type BaselineComparison =
@@ -57,6 +104,7 @@ export function compareBaseline(baseline: BaselineSnapshot, draft: PatternInput,
     afterCount: row.trace.outputWidth,
     markerChanges: diff.markerChanges.filter(change => change.row === row.number),
     checkChanges: diff.checkChanges.filter(change => change.row === row.number),
+    placementDiff: computePlacementDiff(baseline.report.rows[index], row),
   }));
   const firstRegression = diff.regressions[0];
   const row = firstRegression ? report.rows[firstRegression.row - 1] : undefined;
@@ -67,7 +115,8 @@ export function compareBaseline(baseline: BaselineSnapshot, draft: PatternInput,
   return {
     status: 'compared',
     rows: rows.filter(row => row.edited || row.beforeCount !== row.afterCount
-      || row.markerChanges.length || row.checkChanges.length || diff.regressions.some(item => item.row === row.number)),
+      || row.markerChanges.length || row.checkChanges.length || row.placementDiff
+      || diff.regressions.some(item => item.row === row.number)),
     allCountsMatch: rows.every(row => row.beforeCount === row.afterCount),
     firstRegression,
     firstFinding: finding && row ? { row: row.number, index: row.findings.indexOf(finding), finding } : undefined,

@@ -1,8 +1,46 @@
-import type { BaselineComparison } from '../core/baseline';
+import type { BaselineComparison, PlacementDiff } from '../core/baseline';
+import { formatToken } from '../core/parse';
 import { CHECK_LABELS } from '../core/repair-diff';
 import type { Selection } from './diagram';
 import { esc } from './escape';
 import { renderFindingButton } from './results';
+
+function formatPos(positions: number[]): string {
+  return positions.length === 1 ? `${positions[0]}` : positions.join('–');
+}
+
+function renderPlacementDiff(diff: PlacementDiff): string {
+  const baseItems = diff.removed.length
+    ? diff.removed.map(item => (
+        `<span class="placement-chip" data-placement-side="baseline">${esc(item.stitch)} @ ${formatPos(item.positions)} <small>(${esc(formatToken(item.token))} #${item.instruction})</small></span>`
+      )).join('')
+    : '<span class="panel-note" style="margin:0">None removed</span>';
+  const draftItems = diff.added.length
+    ? diff.added.map(item => (
+        `<button type="button" class="placement-chip placement-chip-btn" data-placement-side="draft"
+          data-action="select-cell" data-row="${diff.row}" data-instruction="${item.instruction}"
+          data-positions="${item.positions.join(',')}">
+          ${esc(item.stitch)} @ ${formatPos(item.positions)} <small>(${esc(formatToken(item.token))} #${item.instruction})</small>
+        </button>`
+      )).join('')
+    : '<span class="panel-note" style="margin:0">None added</span>';
+
+  return `
+    <div class="placement-diff" data-placement-diff="${diff.row}">
+      <p class="placement-diff-note">Shaping placement changed — difference for author review (does not alter declared verdicts).</p>
+      <div class="placement-diff-grid">
+        <div class="placement-col">
+          <span class="placement-col-label">Baseline (no longer present)</span>
+          <div class="placement-chips">${baseItems}</div>
+        </div>
+        <div class="placement-col">
+          <span class="placement-col-label">Draft (click to inspect)</span>
+          <div class="placement-chips">${draftItems}</div>
+        </div>
+      </div>
+    </div>
+  `;
+}
 
 function renderComparison(comparison: BaselineComparison): string {
   if (comparison.status === 'paused') {
@@ -27,10 +65,16 @@ function renderComparison(comparison: BaselineComparison): string {
       `<li>${esc(CHECK_LABELS[change.rule])} ${change.before} → ${change.after}</li>`
     ));
     const changes = markers.concat(verdicts);
+    const placementHtml = row.placementDiff
+      ? renderPlacementDiff(row.placementDiff)
+      : row.edited && !changes.length && row.beforeCount === row.afterCount
+        ? '<div class="panel-note" style="margin:2px 0 0">Equivalent shaping placement (notation changed only).</div>'
+        : '';
     return `<li data-baseline-row="${row.number}">
       <strong>Row ${row.number}</strong> · ${row.edited ? 'Edited instructions' : 'Unchanged instructions'}
       · Output ${row.beforeCount} → ${row.afterCount}
       ${changes.length ? `<ul>${changes.join('')}</ul>` : ''}
+      ${placementHtml}
     </li>`;
   });
   const count = comparison.allCountsMatch ? 'All output counts match the baseline.' : 'Output counts changed.';

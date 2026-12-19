@@ -583,6 +583,9 @@ appEl.addEventListener('click', event => {
     if (button.classList.contains('lineage-step-btn')) {
       appEl!.querySelector<HTMLElement>(`.lineage-step-btn[data-row="${row}"][data-instruction="${instruction}"]`)
         ?.focus({ preventScroll: true });
+    } else if (button.classList.contains('placement-chip-btn')) {
+      appEl!.querySelector<HTMLElement>(`.placement-chip-btn[data-row="${row}"][data-instruction="${instruction}"]`)
+        ?.focus({ preventScroll: true });
     }
   } else if (action === 'trace-back') {
     runLineageTrace();

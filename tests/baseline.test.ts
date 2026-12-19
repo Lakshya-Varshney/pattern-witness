@@ -144,4 +144,101 @@ describe('manual draft comparison', () => {
     expect(stoppedWitness).toContain('No completed comparison verdict can be printed.');
     expect(stoppedWitness).not.toContain('All output counts match');
   });
+
+  it('reports shaping placement changes even when count, mirror verdict, and marker gap still agree', () => {
+    const base: PatternInput = {
+      width: '8',
+      marker: '4',
+      direction: 'ltr',
+      confirmTurning: true,
+      rows: [{ ...emptyRow(), text: 'sc inc 4sc inc sc', expected: '10', mirror: true, setup: 'uncounted' }],
+    };
+    const draft: PatternInput = {
+      ...base,
+      rows: [{ ...base.rows[0], text: '2sc inc 2sc inc 2sc' }],
+    };
+    const comparison = compareBaseline(pinBaseline(base)!, draft, checkPattern(draft));
+    expect(comparison.status).toBe('compared');
+    if (comparison.status !== 'compared') return;
+    expect(comparison.allCountsMatch).toBe(true);
+    expect(comparison.firstRegression).toBeUndefined();
+    expect(comparison.rows[0].markerChanges).toEqual([]);
+    expect(comparison.rows[0].checkChanges).toEqual([]);
+    expect(comparison.rows[0].placementDiff).toMatchObject({
+      row: 1,
+      removed: [
+        { stitch: 'inc', positions: [2], instruction: 2, token: 'inc' },
+        { stitch: 'inc', positions: [7], instruction: 7, token: 'inc' },
+      ],
+      added: [
+        { stitch: 'inc', positions: [3], instruction: 3, token: 'inc' },
+        { stitch: 'inc', positions: [6], instruction: 6, token: 'inc' },
+      ],
+    });
+    const html = renderBaselineHtml(comparison, true, null);
+    expect(html).toContain('difference for author review');
+    expect(html).toContain('data-placement-side="baseline"');
+    expect(html).toContain('data-placement-side="draft"');
+    expect(html).toContain('data-positions="3"');
+    expect(html).toContain('data-positions="6"');
+    expect(html).toContain('data-action="select-cell"');
+  });
+
+  it('treats equivalent notation as identical placement and detects R->L and dec span shifts', () => {
+    const base: PatternInput = {
+      width: '8',
+      marker: '4',
+      direction: 'ltr',
+      confirmTurning: true,
+      rows: [{ ...emptyRow(), text: 'sc inc 4sc inc sc', expected: '10', mirror: true, setup: 'uncounted' }],
+    };
+    const equiv: PatternInput = {
+      ...base,
+      rows: [{ ...base.rows[0], text: 'sc inc sc sc sc sc inc sc' }],
+    };
+    const eqComp = compareBaseline(pinBaseline(base)!, equiv, checkPattern(equiv));
+    expect(eqComp.status === 'compared' && eqComp.rows[0].placementDiff).toBeUndefined();
+    expect(renderBaselineHtml(eqComp, true, null)).toContain('Equivalent shaping placement');
+
+    const rtlBase: PatternInput = {
+      width: '8',
+      marker: '',
+      direction: 'rtl',
+      confirmTurning: true,
+      rows: [{ ...emptyRow(), text: '2sc inc 3sc inc sc', setup: 'uncounted' }],
+    };
+    const rtlDraft: PatternInput = {
+      ...rtlBase,
+      rows: [{ ...rtlBase.rows[0], text: 'sc inc 3sc inc 2sc' }],
+    };
+    const rtlComp = compareBaseline(pinBaseline(rtlBase)!, rtlDraft, checkPattern(rtlDraft));
+    expect(rtlComp.status === 'compared' && rtlComp.rows[0].placementDiff).toMatchObject({
+      removed: [
+        { stitch: 'inc', positions: [2], instruction: 7 },
+        { stitch: 'inc', positions: [6], instruction: 3 },
+      ],
+      added: [
+        { stitch: 'inc', positions: [3], instruction: 6 },
+        { stitch: 'inc', positions: [7], instruction: 2 },
+      ],
+    });
+
+    const decBase: PatternInput = {
+      width: '8',
+      marker: '',
+      direction: 'ltr',
+      confirmTurning: true,
+      rows: [{ ...emptyRow(), text: 'dec 6sc', setup: 'uncounted' }],
+    };
+    const decDraft: PatternInput = {
+      ...decBase,
+      rows: [{ ...decBase.rows[0], text: 'sc dec 5sc' }],
+    };
+    const decComp = compareBaseline(pinBaseline(decBase)!, decDraft, checkPattern(decDraft));
+    expect(decComp.status === 'compared' && decComp.rows[0].placementDiff).toMatchObject({
+      removed: [{ stitch: 'dec', positions: [1, 2], instruction: 1, token: 'dec' }],
+      added: [{ stitch: 'dec', positions: [2, 3], instruction: 2, token: 'dec' }],
+    });
+    expect(renderBaselineHtml(decComp, true, null)).toContain('dec @ 2–3');
+  });
 });

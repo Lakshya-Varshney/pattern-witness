@@ -1733,3 +1733,67 @@ input.mono {
 .journey-step-head:last-child {
   margin-bottom: 0;
 }
+
+.placement-diff {
+  margin-top: 6px;
+  padding: 7px 9px;
+  border: 1px dashed var(--ink);
+  border-radius: 6px;
+  background: var(--surface-muted);
+}
+
+.placement-diff-note {
+  margin: 0 0 6px;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--ink);
+}
+
+.placement-diff-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+  gap: 8px;
+}
+
+.placement-col-label {
+  display: block;
+  font-size: 10.5px;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+  color: var(--ink-muted);
+  margin-bottom: 4px;
+}
+
+.placement-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.placement-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 6px;
+  border: 1px solid var(--border-strong);
+  border-radius: 4px;
+  background: #fff;
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  color: var(--ink);
+}
+
+.placement-chip small {
+  color: var(--ink-muted);
+  font-size: 10.5px;
+}
+
+.placement-chip-btn {
+  border-color: var(--ink);
+  cursor: pointer;
+}
+
+.placement-chip-btn:hover {
+  background: var(--selected-bg);
+  border-color: var(--selected);
+}
