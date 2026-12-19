@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { EXAMPLES, clonePattern } from '../src/core/examples';
 import { MAX_PATTERN_JSON_CHARS, parsePatternJson } from '../src/core/io';
-import { WITNESS_CASE_FORMAT, isWitnessCaseEnvelope, parseWitnessCaseJson, serializeWitnessCase } from '../src/core/witness-file';
+import { WITNESS_CASE_FORMAT, buildFocusedWitnessCase, isWitnessCaseEnvelope, parseWitnessCaseJson, serializeWitnessCase } from '../src/core/witness-file';
 import { renderBaselineHtml } from '../src/ui/baseline';
 import { createInitialState, evaluateState, openWitnessCaseState, pinBaselineState, setRowField } from '../src/ui/state';
 
@@ -89,5 +89,41 @@ describe('replayable witness case file', () => {
     expect('error' in parseWitnessCaseJson('bad')).toBe(true);
     expect(current.pattern.rows[0].text).toBe('sc inc 5sc inc');
     expect(current.baseline).not.toBeNull();
+  });
+
+  it('builds and self-verifies a focused witness prefix through the first consequence, and skips when none exists', () => {
+    const { baseline, draft } = manualEditCase();
+    // Longer 4-row variant: rows 3 and 4 are beyond the row 2 marker loss.
+    baseline.rows.push({ ...baseline.rows[0], text: '10sc', expected: '10', mirror: false });
+    draft.rows.push({ ...draft.rows[0], text: '10sc', expected: '10', mirror: false });
+
+    const state = setRowField(pinBaselineState({ ...createInitialState(), pattern: baseline }), 0, 'text', 'sc inc 5sc inc');
+    const ev = evaluateState(state);
+    expect(ev.comparison?.status).toBe('compared');
+
+    const focused = buildFocusedWitnessCase(baseline, draft, ev.comparison);
+    expect('json' in focused).toBe(true);
+    if (!('json' in focused)) return;
+    expect(focused.throughRow).toBe(2);
+    expect(focused.omittedRows).toBe(2);
+
+    const replayed = parseWitnessCaseJson(focused.json);
+    expect('comparison' in replayed).toBe(true);
+    if (!('comparison' in replayed) || replayed.comparison.status !== 'compared') return;
+    expect(replayed.draft.rows).toHaveLength(2);
+    expect(replayed.comparison.firstFinding).toMatchObject({
+      row: 2,
+      finding: { positions: [8, 7], operation: { instruction: 2, source: { token: '2dec' }, repeatIndex: 2 } },
+    });
+
+    const html = renderBaselineHtml(ev.comparison, true, null, '', draft.rows.length);
+    expect(html).toContain('Download focused witness (rows 1–2)');
+    expect(html).toContain('2 later rows omitted');
+
+    // No first consequence -> focused action is skipped and helper returns an error.
+    const matching = evaluateState(pinBaselineState({ ...createInitialState(), pattern: baseline }));
+    expect('error' in buildFocusedWitnessCase(baseline, baseline, matching.comparison)).toBe(true);
+    expect(renderBaselineHtml(matching.comparison, true, null, '', baseline.rows.length))
+      .not.toContain('download-focused-witness');
   });
 });

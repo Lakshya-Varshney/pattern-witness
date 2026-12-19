@@ -122,3 +122,53 @@ export function isWitnessCaseEnvelope(raw: string): boolean {
     return false;
   }
 }
+
+export type FocusedWitnessResult =
+  | { json: string; throughRow: number; omittedRows: number }
+  | { error: string };
+
+function findingSignature(comparison: Extract<BaselineComparison, { status: 'compared' }>): string {
+  const reg = comparison.firstRegression;
+  const f = comparison.firstFinding?.finding;
+  const pos = f?.positions ? [...f.positions].sort((a, b) => a - b).join(',') : '';
+  return [
+    reg?.row ?? '',
+    reg?.rule ?? '',
+    reg?.kind ?? '',
+    f?.operation?.instruction ?? '',
+    f?.operation?.source.token ?? '',
+    pos,
+  ].join('|');
+}
+
+/**
+ * Builds and self-verifies a minimal witness prefix ending at the first new consequence.
+ */
+export function buildFocusedWitnessCase(
+  baseline: PatternInput,
+  draft: PatternInput,
+  comparison: BaselineComparison | null,
+): FocusedWitnessResult {
+  if (!comparison || comparison.status !== 'compared' || !comparison.firstRegression) {
+    return { error: 'No first new consequence to isolate; use the full witness download.' };
+  }
+  const throughRow = comparison.firstRegression.row;
+  const omittedRows = draft.rows.length - throughRow;
+  if (throughRow < 1 || omittedRows <= 0) {
+    return { error: 'All rows are already needed for the first new consequence; use the full witness download.' };
+  }
+  const focusedBaseline: PatternInput = { ...baseline, rows: baseline.rows.slice(0, throughRow) };
+  const focusedDraft: PatternInput = { ...draft, rows: draft.rows.slice(0, throughRow) };
+  const json = serializeWitnessCase(focusedBaseline, focusedDraft);
+  if (json.length > MAX_PATTERN_JSON_CHARS || new TextEncoder().encode(json).length > MAX_WITNESS_FILE_BYTES) {
+    return { error: 'Focused witness exceeds the 256 KiB limit. You can still print the witness.' };
+  }
+  const replayed = parseWitnessCaseJson(json);
+  if ('error' in replayed || replayed.comparison.status !== 'compared') {
+    return { error: 'Focused witness failed replay verification and was not exported.' };
+  }
+  if (findingSignature(replayed.comparison) !== findingSignature(comparison)) {
+    return { error: 'Focused witness did not reproduce the same first consequence and was not exported.' };
+  }
+  return { json, throughRow, omittedRows };
+}

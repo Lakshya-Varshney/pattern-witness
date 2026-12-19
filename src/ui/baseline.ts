@@ -89,9 +89,15 @@ export function renderBaselineHtml(
   canPin: boolean,
   selection: Selection | null,
   notice = '',
+  totalRows = 0,
 ): string {
   const first = comparison?.status === 'compared' ? comparison.firstFinding : undefined;
   const regression = comparison?.status === 'compared' ? comparison.firstRegression : undefined;
+  const canFocus = Boolean(comparison?.status === 'compared' && regression && totalRows > regression.row);
+  const omitted = canFocus && regression ? totalRows - regression.row : 0;
+  const focusNote = canFocus && regression
+    ? `<p class="panel-note" style="margin:6px 0 0" data-focused-witness-note>Focused witness retains rows 1–${regression.row} (${omitted} later ${omitted === 1 ? 'row' : 'rows'} omitted) and covers only this consequence.</p>`
+    : '';
   const noticeHtml = notice ? `<div class="json-error" role="alert">${esc(notice)}</div>` : '';
   return `<div class="panel" data-baseline-status="${comparison?.status ?? 'unpinned'}">
     <div class="panel-header">
@@ -99,6 +105,9 @@ export function renderBaselineHtml(
       <div class="baseline-actions">
         ${comparison?.status === 'compared'
           ? '<button class="btn btn-small" type="button" data-action="open-witness">Print witness</button><button class="btn btn-small" type="button" data-action="download-witness-case">Download witness case</button>'
+          : ''}
+        ${canFocus && regression
+          ? `<button class="btn btn-small" type="button" data-action="download-focused-witness">Download focused witness (rows 1–${regression.row})</button>`
           : ''}
         <label class="btn btn-small file-btn">
           Open witness case
@@ -112,6 +121,7 @@ export function renderBaselineHtml(
     </div>
     ${noticeHtml}
     ${comparison ? renderComparison(comparison) : '<p class="panel-note">Pin a traceable pattern, then edit the row instructions to compare the draft under the same checks.</p>'}
+    ${focusNote}
     ${first
       ? `<div class="findings-list">${renderFindingButton(first.finding, first.index, selection)}</div>`
       : regression ? `<p>${esc(regression.message)}</p>` : ''}

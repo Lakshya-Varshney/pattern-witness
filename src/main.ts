@@ -6,7 +6,7 @@ import { renderDiagramHtml } from './ui/diagram';
 import { renderEditorHtml } from './ui/editor';
 import { esc } from './ui/escape';
 import { buildLabPair } from './core/rule-lab';
-import { MAX_WITNESS_FILE_BYTES, isWitnessCaseEnvelope, parseWitnessCaseJson, serializeWitnessCase } from './core/witness-file';
+import { MAX_WITNESS_FILE_BYTES, buildFocusedWitnessCase, isWitnessCaseEnvelope, parseWitnessCaseJson, serializeWitnessCase } from './core/witness-file';
 import { renderBaselineWitnessHtml, renderPrintCardsHtml } from './ui/print';
 import { renderRepairHtml, renderVerdictsHtml } from './ui/results';
 import { normalizeRuleLabState, renderRuleLabHtml } from './ui/rule-lab';
@@ -221,7 +221,9 @@ function renderOutputsOnly(): void {
   const repairSlot = appEl!.querySelector<HTMLDivElement>('#repair-slot');
   const printSlot = appEl!.querySelector<HTMLDivElement>('#print-area');
 
-  if (baselineSlot) baselineSlot.innerHTML = renderBaselineHtml(comparison, !report.stopped, state.selection, state.baselineNotice);
+  if (baselineSlot) {
+    baselineSlot.innerHTML = renderBaselineHtml(comparison, !report.stopped, state.selection, state.baselineNotice, state.pattern.rows.length);
+  }
   if (verdictSlot) verdictSlot.innerHTML = renderVerdictsHtml(state.pattern, report, state.selection, state.copyNotice);
   if (diagramSlot) {
     diagramSlot.innerHTML = renderDiagramHtml(
@@ -667,6 +669,25 @@ appEl.addEventListener('click', event => {
     const link = document.createElement('a');
     link.href = url;
     link.download = `${state.exampleId || 'pattern-witness'}-witness.json`;
+    document.body.append(link);
+    link.click();
+    link.remove();
+    URL.revokeObjectURL(url);
+  } else if (action === 'download-focused-witness') {
+    if (!state.baseline) return;
+    const { comparison } = evaluateState(state);
+    const focused = buildFocusedWitnessCase(state.baseline.pattern, state.pattern, comparison);
+    if ('error' in focused) {
+      state = { ...state, baselineNotice: focused.error };
+      renderOutputsOnly();
+      appEl!.querySelector<HTMLButtonElement>('[data-action="download-focused-witness"]')?.focus({ preventScroll: true });
+      return;
+    }
+    const blob = new Blob([focused.json], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `${state.exampleId || 'pattern-witness'}-focused-r1-${focused.throughRow}.json`;
     document.body.append(link);
     link.click();
     link.remove();
