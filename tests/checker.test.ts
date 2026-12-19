@@ -1,0 +1,399 @@
+import { describe, expect, it } from 'vitest';
+import { checkPattern } from '../src/core/check';
+import { EXAMPLES } from '../src/core/examples';
+import { MAX_ROWS, MAX_ROW_TEXT, MAX_STITCHES, emptyRow, type PatternInput } from '../src/core/model';
+import { suggestRepair } from '../src/core/repair';
+import { reviewedFixtures } from './fixtures/reviewed';
+
+function pattern(overrides: Partial<PatternInput> & Pick<PatternInput, 'width' | 'rows'>): PatternInput {
+  return { marker: '', direction: 'ltr', confirmTurning: true, ...overrides };
+}
+
+describe('reviewed hand-traced fixtures', () => {
+  it('traces off-center marker across turn (width 7, gap 4)', () => {
+    const report = checkPattern(reviewedFixtures.offCenterTurn);
+    expect(report.stopped).toBeUndefined();
+    expect(report.rows).toHaveLength(2);
+
+    const [row1, row2] = report.rows;
+    expect(row1.trace.outputWidth).toBe(8);
+    expect(row1.trace.outputGap).toBe(5);
+    expect(row1.checks.mirror.verdict).toBe('unchecked');
+    expect(row1.checks.count.verdict).toBe('pass');
+
+    expect(row2.trace.direction).toBe('rtl');
+    expect(row2.trace.inputGap).toBe(5);
+    expect(row2.trace.outputWidth).toBe(10);
+    const incs = row2.trace.operations.filter(op => op.stitch === 'inc').map(op => op.inputs[0]);
+    expect(incs).toEqual([7, 4]);
+    expect(row2.checks.mirror.verdict).toBe('pass');
+    expect(row2.checks.mirror.message).toBe('Increases mirror around the marker.');
+  });
+
+  it('fails mirror shaping on unmatched decrease even without expected count', () => {
+    const report = checkPattern(reviewedFixtures.unmatchedDecrease);
+    expect(report.stopped).toBeUndefined();
+    const [row] = report.rows;
+    expect(row.trace.outputWidth).toBe(11);
+    expect(row.checks.count.verdict).toBe('unchecked');
+    expect(row.checks.mirror.verdict).toBe('fail');
+    const decFinding = row.findings.find(f => f.rule === 'mirror' && f.positions?.includes(1));
+    expect(decFinding).toBeDefined();
+    expect(decFinding?.positions).toEqual([1, 2]);
+    expect(decFinding?.message).toContain('9–10');
+  });
+
+  it('blocks locally valid edit that breaks the next row mirror check', () => {
+    const result = suggestRepair(reviewedFixtures.localEditBreaksNextRow, 0, 'left');
+    expect(result.status).toBe('blocked');
+    expect(result.canApply).toBe(false);
+    expect(result.candidate).toBeDefined();
+    const c = result.candidate!;
+    expect(c.move.fromPosition).toBe(6);
+    expect(c.move.toPosition).toBe(8);
+    expect(c.proposedText).toBe('inc 6sc inc');
+    expect(c.beforeReport.rows[0].trace.outputGap).toBe(9);
+    expect(c.afterReport.rows[0].trace.outputGap).toBe(8);
+    expect(c.afterReport.rows[1].trace.outputWidth).toBe(12);
+    expect(c.beforeReport.rows[1].checks.mirror.verdict).toBe('pass');
+    expect(c.afterReport.rows[1].checks.mirror.verdict).toBe('fail');
+    expect(c.regressions[0].row).toBe(2);
+    expect(c.regressions[0].rule).toBe('mirror');
+    expect(result.reason).toContain('row 2');
+  });
+
+  it('blocks repair that causes downstream marker loss across three rows', () => {
+    const result = suggestRepair(reviewedFixtures.downstreamMarkerLoss, 0, 'left');
+    expect(result.status).toBe('blocked');
+    expect(result.canApply).toBe(false);
+    const c = result.candidate!;
+    expect(c.move.fromPosition).toBe(5);
+    expect(c.move.toPosition).toBe(8);
+    expect(c.proposedText).toBe('inc 6sc inc');
+
+    expect(c.afterReport.rows.map(r => r.trace.outputWidth)).toEqual([10, 9, 11]);
+    expect(c.beforeReport.rows[0].trace.outputGap).toBe(8);
+    expect(c.afterReport.rows[0].trace.outputGap).toBe(7);
+
+    expect(c.beforeReport.rows[1].checks.mirror.verdict).toBe('fail');
+    expect(c.afterReport.rows[1].checks.mirror.verdict).toBe('unavailable');
+    expect(c.afterReport.rows[1].trace.lostBy?.inputs.sort((a, b) => a - b)).toEqual([7, 8]);
+
+    expect(c.beforeReport.rows[2].checks.mirror.verdict).toBe('pass');
+    expect(c.afterReport.rows[2].checks.mirror.verdict).toBe('unavailable');
+
+    expect(c.regressions[0].row).toBe(2);
+    expect(c.regressions[0].kind).toBe('loss');
+    expect(result.reason).toContain('row 2');
+    expect(result.reason).toContain('marker');
+  });
+
+  it('generates no candidate when local mirror and edge rules conflict', () => {
+    const result = suggestRepair(reviewedFixtures.conflictingLocalRules, 0, 'left');
+    expect(result.status).toBe('none');
+    expect(result.canApply).toBe(false);
+    expect(result.candidate).toBeUndefined();
+    expect(result.partialFixes).toHaveLength(2);
+    const mirrorFix = result.partialFixes.find(f => f.rule === 'mirror');
+    const edgeFix = result.partialFixes.find(f => f.rule === 'edge');
+    expect(mirrorFix?.fromPosition).toBe(7);
+    expect(mirrorFix?.toPosition).toBe(6);
+    expect(edgeFix?.fromPosition).toBe(7);
+    expect(edgeFix?.toPosition).toBe(8);
+    expect(result.reason).toContain('6');
+    expect(result.reason).toContain('8');
+  });
+});
+
+describe('worked acceptance examples and judge rule-switching experiment', () => {
+  it('passes symmetric 3 & 6 and fails shifted 3 & 7 with same output count 10', () => {
+    const passReport = checkPattern(reviewedFixtures.eightStitchSymmetric);
+    const failReport = checkPattern(reviewedFixtures.eightStitchShifted);
+    expect(passReport.rows[0].trace.outputWidth).toBe(10);
+    expect(passReport.rows[0].checks.count.verdict).toBe('pass');
+    expect(passReport.rows[0].checks.mirror.verdict).toBe('pass');
+
+    expect(failReport.rows[0].trace.outputWidth).toBe(10);
+    expect(failReport.rows[0].checks.count.verdict).toBe('pass');
+    expect(failReport.rows[0].checks.mirror.verdict).toBe('fail');
+
+    const repair = suggestRepair(reviewedFixtures.eightStitchShifted, 0, 'left');
+    expect(repair.status).toBe('safe');
+    expect(repair.canApply).toBe(true);
+    expect(repair.candidate?.proposedText).toBe('2sc inc 2sc inc 2sc');
+    expect(repair.candidate?.move.fromPosition).toBe(7);
+    expect(repair.candidate?.move.toPosition).toBe(6);
+  });
+
+  it('tracks physical stitch positions accurately on right-to-left row', () => {
+    const report = checkPattern(reviewedFixtures.eightStitchShiftedRtl);
+    const incs = report.rows[0].trace.operations.filter(op => op.stitch === 'inc');
+    expect(incs.map(op => ({ inst: op.instruction, pos: op.inputs[0] }))).toEqual([
+      { inst: 2, pos: 7 },
+      { inst: 6, pos: 3 },
+    ]);
+    const repair = suggestRepair(reviewedFixtures.eightStitchShiftedRtl, 0, 'left');
+    expect(repair.status).toBe('safe');
+    expect(repair.candidate?.move.fromInstruction).toBe(2);
+    expect(repair.candidate?.move.fromPosition).toBe(7);
+    expect(repair.candidate?.move.toInstruction).toBe(3);
+    expect(repair.candidate?.move.toPosition).toBe(6);
+    expect(repair.candidate?.proposedText).toBe('2sc inc 2sc inc 2sc');
+  });
+
+  it('switches verdict on 8-stitch judge matrix (1&8, 2&7, 1&7, 3&6)', () => {
+    const cases = [
+      { text: 'inc 6sc inc', mirror: 'pass', edge: 'pass' },
+      { text: 'sc inc 4sc inc sc', mirror: 'pass', edge: 'fail' },
+      { text: 'inc 5sc inc sc', mirror: 'fail', edge: 'fail' },
+      { text: '2sc inc 2sc inc 2sc', mirror: 'pass', edge: 'fail' },
+    ] as const;
+
+    for (const c of cases) {
+      const r = checkPattern(pattern({
+        width: '8',
+        marker: '4',
+        rows: [{ ...emptyRow(), text: c.text, expected: '10', mirror: true, edge: true, setup: 'uncounted' }],
+      }));
+      expect(r.rows[0].trace.outputWidth).toBe(10);
+      expect(r.rows[0].checks.mirror.verdict).toBe(c.mirror);
+      expect(r.rows[0].checks.edge.verdict).toBe(c.edge);
+    }
+
+    // 2 & 7 with exact-edge has no single-move fix.
+    const twoSeven = suggestRepair(pattern({
+      width: '8',
+      marker: '4',
+      rows: [{ ...emptyRow(), text: 'sc inc 4sc inc sc', expected: '10', mirror: false, edge: true, setup: 'uncounted' }],
+    }), 0, 'left');
+    expect(twoSeven.status).toBe('none');
+    expect(twoSeven.canApply).toBe(false);
+
+    // 1 & 7 with both rules has a safe single-move fix (7 -> 8).
+    const oneSeven = suggestRepair(pattern({
+      width: '8',
+      marker: '4',
+      rows: [{ ...emptyRow(), text: 'inc 5sc inc sc', expected: '10', mirror: true, edge: true, setup: 'uncounted' }],
+    }), 0, 'left');
+    expect(oneSeven.status).toBe('safe');
+    expect(oneSeven.candidate?.move.fromPosition).toBe(7);
+    expect(oneSeven.candidate?.move.toPosition).toBe(8);
+    expect(oneSeven.candidate?.proposedText).toBe('inc 6sc inc');
+  });
+
+  it('handles harder 6-stitch exact-edge cases and direction reversal', () => {
+    const tripleInc = checkPattern(pattern({
+      width: '6',
+      rows: [{ ...emptyRow(), text: 'inc sc inc 2sc inc', expected: '9', edge: true, setup: 'uncounted' }],
+    }));
+    expect(tripleInc.rows[0].checks.edge.verdict).toBe('fail');
+    expect(suggestRepair(pattern({
+      width: '6',
+      rows: [{ ...emptyRow(), text: 'inc sc inc 2sc inc', edge: true, setup: 'uncounted' }],
+    }), 0, 'left').status).toBe('none');
+
+    for (const [direction, text] of [['ltr', 'inc 3sc inc sc'], ['rtl', 'sc inc 3sc inc']] as const) {
+      const p = pattern({
+        width: '6',
+        direction,
+        rows: [{ ...emptyRow(), text, edge: true, setup: 'uncounted' }],
+      });
+      const r = suggestRepair(p, 0, 'left');
+      expect(r.status).toBe('safe');
+      expect(r.candidate?.move.fromPosition).toBe(5);
+      expect(r.candidate?.move.toPosition).toBe(6);
+      expect(r.candidate?.proposedText).toBe('inc 4sc inc');
+    }
+  });
+
+  it('supports odd-width exact-edge control without a marker and rejects displaced error', () => {
+    const control = checkPattern(pattern({
+      width: '3',
+      rows: [{ ...emptyRow(), text: 'inc sc inc', expected: '5', edge: true, setup: 'uncounted' }],
+    }));
+    expect(control.rows[0].checks.edge.verdict).toBe('pass');
+    expect(control.rows[0].checks.count.verdict).toBe('pass');
+
+    const bad = checkPattern(pattern({
+      width: '3',
+      rows: [{ ...emptyRow(), text: 'inc inc sc', expected: '5', edge: true, setup: 'uncounted' }],
+    }));
+    expect(bad.rows[0].trace.outputWidth).toBe(5);
+    expect(bad.rows[0].checks.edge.verdict).toBe('fail');
+  });
+
+  it('distinguishes mirrored decreases control and interior mirrored decreases', () => {
+    for (const text of ['dec 4sc dec', 'sc dec 2sc dec sc']) {
+      const r = checkPattern(pattern({
+        width: '8',
+        marker: '4',
+        rows: [{ ...emptyRow(), text, expected: '6', mirror: true, edge: false, setup: 'uncounted' }],
+      }));
+      expect(r.rows[0].checks.mirror.verdict).toBe('pass');
+      expect(r.rows[0].checks.mirror.message).toBe('Decreases mirror around the marker.');
+    }
+
+    const withEdge = checkPattern(pattern({
+      width: '8',
+      marker: '4',
+      rows: [{ ...emptyRow(), text: 'dec 4sc dec', edge: true, setup: 'uncounted' }],
+    }));
+    expect(withEdge.rows[0].checks.edge.verdict).toBe('fail');
+  });
+
+  it('reports combined increases and decreases mirror verdict accurately', () => {
+    const r = checkPattern(pattern({
+      width: '8',
+      marker: '4',
+      rows: [{ ...emptyRow(), text: 'inc dec sc sc dec inc', mirror: true, setup: 'uncounted' }],
+    }));
+    expect(r.rows[0].checks.mirror.verdict).toBe('pass');
+    expect(r.rows[0].checks.mirror.message).toBe('Increases and decreases mirror around the marker.');
+  });
+
+  it('leaves placement unchecked on negative control row', () => {
+    const r = checkPattern(pattern({
+      width: '4',
+      rows: [
+        { ...emptyRow(), text: 'inc 3sc', expected: '5', setup: 'uncounted' },
+        { ...emptyRow(), text: '4sc inc', expected: '6', setup: 'uncounted' },
+      ],
+    }));
+    expect(r.rows[0].checks.mirror.verdict).toBe('unchecked');
+    expect(r.rows[0].checks.edge.verdict).toBe('unchecked');
+    expect(r.rows[0].checks.count.verdict).toBe('pass');
+    expect(r.rows[1].checks.count.verdict).toBe('pass');
+  });
+});
+
+describe('marker loss and replacement', () => {
+  it('requires replacement marker after decrease consumes gap and resumes checking after', () => {
+    const lossExample = EXAMPLES.find(e => e.id === 'marker-loss-and-replace')!;
+    const r = checkPattern(lossExample.pattern);
+    expect(r.stopped).toBeUndefined();
+    expect(r.rows[0].trace.lostBy?.inputs).toEqual([4, 5]);
+    expect(r.rows[0].checks.mirror.verdict).toBe('unavailable');
+    expect(r.rows[0].findings.some(f => f.code === 'marker-loss')).toBe(true);
+
+    expect(r.rows[1].trace.inputGap).toBeNull();
+    expect(r.rows[1].checks.mirror.verdict).toBe('unavailable');
+    expect(r.rows[1].checks.edge.verdict).toBe('pass');
+    expect(r.rows[1].checks.count.verdict).toBe('pass');
+
+    expect(r.rows[2].trace.inputGap).toBe(4);
+    expect(r.rows[2].checks.mirror.verdict).toBe('pass');
+  });
+
+  it('handles preserve right side on mirror repair', () => {
+    const r = suggestRepair(reviewedFixtures.eightStitchShifted, 0, 'right');
+    expect(r.status).toBe('safe');
+    expect(r.candidate?.move.fromPosition).toBe(3);
+    expect(r.candidate?.move.toPosition).toBe(2);
+    expect(r.candidate?.proposedText).toBe('sc inc 4sc inc sc');
+  });
+});
+
+describe('empty, malformed, oversized, and ambiguous inputs', () => {
+  it('stops when turning chain is unconfirmed, counted, or unknown', () => {
+    const unconfirmed = checkPattern(pattern({
+      width: '4',
+      confirmTurning: false,
+      rows: [{ ...emptyRow(), text: '4sc' }],
+    }));
+    expect(unconfirmed.stopped?.code).toBe('turning');
+
+    for (const setup of ['counted', 'unknown'] as const) {
+      const r = checkPattern(pattern({
+        width: '4',
+        rows: [{ ...emptyRow(), text: '4sc', setup }],
+      }));
+      expect(r.stopped?.code).toBe('row-turning');
+      expect(r.stopped?.row).toBe(1);
+    }
+  });
+
+  it('rejects empty row, missing rows, and invalid foundation width', () => {
+    expect(checkPattern(pattern({ width: '4', rows: [] })).stopped?.code).toBe('missing-rows');
+    expect(checkPattern(pattern({ width: '4', rows: [{ ...emptyRow(), text: '   ' }] })).stopped?.code).toBe('empty-row');
+    for (const width of ['', '0', '-1', '04', '201', '4.5', '1e1', '99999999999']) {
+      expect(checkPattern(pattern({ width, rows: [{ ...emptyRow(), text: '4sc' }] })).stopped?.code).toBe('width');
+    }
+  });
+
+  it('rejects invalid foundation and replacement markers', () => {
+    for (const marker of ['0', '4', '5', '-2', '02', 'abc']) {
+      expect(checkPattern(pattern({ width: '4', marker, rows: [{ ...emptyRow(), text: '4sc' }] })).stopped?.code).toBe('marker');
+    }
+    expect(checkPattern(pattern({ width: '1', marker: '1', rows: [{ ...emptyRow(), text: 'sc' }] })).stopped?.code).toBe('marker');
+    expect(checkPattern(pattern({
+      width: '4',
+      rows: [{ ...emptyRow(), text: '4sc', replacement: '4' }],
+    })).stopped?.code).toBe('replacement');
+  });
+
+  it('rejects unknown tokens, zero/leading-zero/huge repeats, and oversized row text', () => {
+    const badTokens: [string, string][] = [
+      ['2sc dc 5sc', 'token'],
+      ['0sc', 'repeat'],
+      ['01sc', 'repeat'],
+      ['201sc', 'repeat'],
+      ['999999999999sc', 'repeat'],
+      ['SC', 'token'],
+      ['sc,', 'token'],
+      ['2 sc', 'token'],
+    ];
+    for (const [text, expectedCode] of badTokens) {
+      const r = checkPattern(pattern({ width: '8', rows: [{ ...emptyRow(), text }] }));
+      expect(r.stopped?.code, `Expected ${expectedCode} for "${text}"`).toBe(expectedCode);
+    }
+
+    const hugeText = 'sc '.repeat(Math.ceil(MAX_ROW_TEXT / 2));
+    expect(checkPattern(pattern({ width: '8', rows: [{ ...emptyRow(), text: hugeText }] })).stopped?.code).toBe('row-length');
+  });
+
+  it('enforces max row count and max stitch width limits', () => {
+    const hundredRows = Array.from({ length: MAX_ROWS }, () => ({ ...emptyRow(), text: 'sc' }));
+    expect(checkPattern(pattern({ width: '1', rows: hundredRows })).stopped).toBeUndefined();
+
+    const tooManyRows = [...hundredRows, { ...emptyRow(), text: 'sc' }];
+    expect(checkPattern(pattern({ width: '1', rows: tooManyRows })).stopped?.code).toBe('row-limit');
+
+    const maxRow = checkPattern(pattern({
+      width: String(MAX_STITCHES),
+      rows: [{ ...emptyRow(), text: `${MAX_STITCHES}sc`, expected: String(MAX_STITCHES) }],
+    }));
+    expect(maxRow.stopped).toBeUndefined();
+    expect(maxRow.rows[0].checks.count.verdict).toBe('pass');
+
+    const overMaxProduced = checkPattern(pattern({
+      width: String(MAX_STITCHES),
+      rows: [{ ...emptyRow(), text: `${MAX_STITCHES - 1}sc inc` }],
+    }));
+    expect(overMaxProduced.stopped?.code).toBe('row-width');
+  });
+
+  it('rejects over-consumed and under-consumed rows with source locations', () => {
+    const over = checkPattern(pattern({
+      width: '4',
+      rows: [{ ...emptyRow(), text: '3sc dec' }],
+    }));
+    expect(over.stopped?.code).toBe('over-consumed');
+    expect(over.stopped?.source?.token).toBe('dec');
+
+    const under = checkPattern(pattern({
+      width: '4',
+      rows: [{ ...emptyRow(), text: '2sc' }],
+    }));
+    expect(under.stopped?.code).toBe('under-consumed');
+    expect(under.stopped?.positions).toEqual([3, 4]);
+  });
+
+  it('requires two distinct edges on width-1 input', () => {
+    const r = checkPattern(pattern({
+      width: '1',
+      rows: [{ ...emptyRow(), text: 'inc', expected: '2', edge: true, setup: 'uncounted' }],
+    }));
+    expect(r.rows[0].checks.edge.verdict).toBe('fail');
+    expect(r.rows[0].findings[0].code).toBe('distinct-edges');
+  });
+});
