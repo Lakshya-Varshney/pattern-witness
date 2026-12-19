@@ -26,6 +26,7 @@ export function checkPattern(pattern: PatternInput): Report {
 
   let inputWidth = width;
   let gaps = parsedMarkers;
+  let primaryActive = parsedMarkers.length > 0;
   let lostAt: number | undefined;
   for (const [index, input] of pattern.rows.entries()) {
     const number = index + 1;
@@ -46,14 +47,18 @@ export function checkPattern(pattern: PatternInput): Report {
         return inputError(rows, number, 'replacement', 'Place replacement marker(s) between two input stitches (e.g. 4 or 2, 6).');
       }
       gaps = replacementGaps;
+      primaryActive = true;
       lostAt = undefined;
     }
     const parsed = parseRow(input.text, number);
     if ('error' in parsed) return { rows, stopped: parsed.error };
-    const result = traceRow(parsed.operations, number, rowDirection(pattern.direction, index), inputWidth, gaps);
+    const result = traceRow(parsed.operations, number, rowDirection(pattern.direction, index), inputWidth, gaps, primaryActive);
     if ('error' in result) return { rows, stopped: result.error };
     const { trace } = result;
-    if (trace.lostBy) lostAt = number;
+    if (trace.lostBy) {
+      lostAt = number;
+      primaryActive = false;
+    }
 
     const findings: Finding[] = [];
     const add = (rule: Finding['rule'], kind: Finding['kind'], code: string, message: string, operation?: TracedOperation) => {

@@ -661,4 +661,55 @@ describe('extended rules, inc3, decrease shift repair, and multiple markers', ()
       expect(checkPattern(pattern({ width: '8', marker: badMarker, rows: [{ ...emptyRow(), text: '8sc' }] })).stopped?.code).toBe('marker');
     }
   });
+
+  it('does not promote a surviving secondary marker to mirror axis after primary marker loss', () => {
+    const r = checkPattern(pattern({
+      width: '10',
+      marker: '2, 6',
+      rows: [
+        { ...emptyRow(), text: 'sc dec 7sc', mirror: true, setup: 'uncounted' },
+        { ...emptyRow(), text: '2sc inc 3sc inc 2sc', mirror: true, setup: 'uncounted' },
+      ],
+    }));
+    expect(r.rows[0].checks.mirror.verdict).toBe('unavailable');
+    expect(r.rows[0].trace.outputGaps).toEqual([5]);
+    expect(r.rows[1].trace.inputGaps).toEqual([5]);
+    expect(r.rows[1].trace.inputGap).toBeNull();
+    expect(r.rows[1].checks.mirror.verdict).toBe('unavailable');
+    expect(r.rows[1].checks.mirror.message).toContain('row 1');
+  });
+
+  it('reports secondary marker shifts and blocks dec shifts that consume a marker on the target row', () => {
+    const secondaryShift = suggestRepair(pattern({
+      width: '10',
+      marker: '2, 8',
+      rows: [
+        { ...emptyRow(), text: 'inc 4sc inc 4sc', edge: true, setup: 'uncounted' },
+        { ...emptyRow(), text: '12sc', mirror: true, setup: 'uncounted' },
+      ],
+    }), 0, 'left');
+    expect(secondaryShift.candidate?.markerChanges.length).toBeGreaterThanOrEqual(1);
+    expect(secondaryShift.candidate?.markerChanges.some(mc => mc.row === 1 && mc.label === '3,10 → 3,9')).toBe(true);
+
+    const targetLoss = suggestRepair(pattern({
+      width: '8',
+      marker: '5, 7',
+      rows: [{ ...emptyRow(), text: 'dec 3sc dec sc', edgeDec: true, setup: 'uncounted' }],
+    }), 0, 'left');
+    expect(targetLoss.status).toBe('blocked');
+    expect(targetLoss.canApply).toBe(false);
+    expect(targetLoss.candidate?.regressions.some(reg => reg.row === 1 && reg.kind === 'loss')).toBe(true);
+  });
+
+  it('labels singleEdge partial fixes accurately instead of exact-edge widening', () => {
+    const res = suggestRepair(pattern({
+      width: '5',
+      marker: '2',
+      rows: [{ ...emptyRow(), text: '3sc inc sc', expected: '6', mirror: true, edge: true, singleEdge: 'right', setup: 'uncounted' }],
+    }), 0, 'left');
+    expect(res.status).toBe('none');
+    expect(res.partialFixes.some(pf => pf.rule === 'singleEdge')).toBe(true);
+    expect(res.reason).toContain('single-edge widening');
+    expect(res.reason).not.toContain('fixes exact-edge widening');
+  });
 });

@@ -269,9 +269,10 @@ export function renderRepairHtml(
     let detailHtml = '';
     if (repair.candidate) {
       const c = repair.candidate;
-      const markerItems = c.markerChanges.map(mc => (
-        `<li>Row ${mc.row} ${mc.field === 'inputGap' ? 'input gap' : 'output gap'}: <code>${mc.before ?? 'none'}</code> → <code>${mc.after ?? 'none'}</code></li>`
-      ));
+      const markerItems = c.markerChanges.map(mc => {
+        const range = mc.label ? esc(mc.label) : `${mc.before ?? 'none'}</code> → <code>${mc.after ?? 'none'}`;
+        return `<li>Row ${mc.row} ${mc.field === 'inputGap' ? 'input gap' : 'output gap'}: <code>${range}</code></li>`;
+      });
       const checkItems = c.checkChanges.map(cc => {
         const ruleName = cc.rule === 'mirror' ? 'mirror shaping' : cc.rule === 'edge' ? 'exact-edge' : 'count';
         const tag = cc.regressed ? ' <strong>(regression)</strong>' : '';
@@ -325,8 +326,14 @@ export function renderRepairHtml(
       const partialHeading = repair.partialFixes.length >= 2
         ? 'Conflicting single-rule moves (not applied):'
         : 'Partial single-rule move (not applied):';
+      const PARTIAL_LABELS: Record<string, string> = {
+        mirror: 'Mirror shaping',
+        edge: 'Exact-edge widening',
+        edgeDec: 'Exact-edge narrowing',
+        singleEdge: 'Single-edge widening',
+      };
       const partialList = repair.partialFixes.map(pf => (
-        `<li><strong>${pf.rule === 'mirror' ? 'Mirror shaping' : 'Exact-edge'} alone:</strong> move inc #${pf.fromPosition} → #${pf.toPosition} (<code>${esc(pf.proposedText)}</code>)</li>`
+        `<li><strong>${esc(PARTIAL_LABELS[pf.rule] ?? pf.rule)} alone:</strong> move inc #${pf.fromPosition} → #${pf.toPosition} (<code>${esc(pf.proposedText)}</code>)</li>`
       )).join('');
       detailHtml = `<div style="margin-top:8px"><strong>${partialHeading}</strong><ul class="replay-list">${partialList}</ul></div>`;
     }

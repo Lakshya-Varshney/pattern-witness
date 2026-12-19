@@ -57,21 +57,24 @@ npm run preview
 - **Core separated from rendering (`src/core/`):** `model.ts`, `parse.ts`, `trace.ts`, `check.ts`, `repair.ts`, and `examples.ts` have zero DOM imports. `src/ui/` renders verdicts, the fabric diagram, repair previews, and print cards from shared typed results.
 - **Physical positions vs. working order:** Every stitch in a row receives a fixed 1-based left-to-right fabric position regardless of turn direction. Written instructions remain in working order; `trace.ts` maps each working-order instruction to its physical input/output positions.
 - **Marker propagation and explicit loss:** Outputs produced on the left side of the input gap (`position <= inputGap`) determine the next gap (`leftOutputs`), regardless of working direction. A `dec` spanning the gap erases the marker (`lostBy`), emits a `marker-loss` finding, and makes mirror checks `unavailable` until a replacement marker is entered on a later input row. Count and exact-edge checks continue.
-- **Two independent placement rules:**
-  - *Mirror shaping:* reflects each shaping operation around input gap `k` via `2k + 1 - i`. Requires a matching `inc` or `dec` at the reflected position(s). Plain `sc` stitches need no mirror counterpart, so unequal side widths alone do not fail.
-  - *Exact-edge widening:* requires `inc` at physical `1` and `width`, and `sc` everywhere between. Any `dec` fails even when mirrored. Works without a marker and on odd widths; width 1 reports that two distinct edges are required.
-- **Repair replay (`src/core/repair.ts`):** searches single `inc ↔ sc` swaps and replays the entire pattern from the foundation.
-  - When mirror shaping is enabled (with a known gap), both swap positions stay strictly on the editable side of the marker.
-  - When only exact-edge widening is enabled, swaps may cross the gap (without moving an already-correct preserved edge stitch) so edge repairs like the reviewed fixtures (`6 → 8` across gap 7, `5 → 8` across gap 6) are discovered and replayed against downstream markers.
-  - `Apply` is enabled only when the edited row keeps its original count, satisfies every enabled local rule, and introduces no downstream `fail`, `unavailable`, `marker-loss`, or stopping error.
-  - When separate single swaps satisfy conflicting enabled rules, no candidate is generated and both partial moves are reported.
+- **Four independent placement rules:**
+  - *Mirror shaping:* reflects each shaping operation around the primary input gap `k` via `2k + 1 - i`. Requires a matching `inc`, `inc3`, or `dec` at the reflected position(s). Plain `sc` stitches need no mirror counterpart, so unequal side widths alone do not fail. After primary marker loss, mirror checking stays `unavailable` until an explicit replacement marker is set — surviving secondary markers never silently take over as the mirror axis.
+  - *Exact-edge widening:* requires `inc` at physical `1` and `width`, and `sc` everywhere between (works without a marker and on odd widths; width 1 reports that two distinct edges are required).
+  - *Exact-edge narrowing:* requires `dec` at physical `1–2` and `width-1..width`, and `sc` everywhere between (requires width `>= 4`).
+  - *Single-edge asymmetric widening:* requires `inc` only at the chosen physical edge (`left` or `right`) and `sc` elsewhere, tracking that same physical edge across alternating turns.
+- **Extended stitch model & multi-markers:** supports `inc3` (1→3, mirrors only against `inc3`) and comma-separated interior markers (`2, 6`). Every marker carries independently via `leftOutputs`; a `dec` spanning a gap erases only that gap.
+- **Repair replay (`src/core/repair.ts`):** searches single `inc ↔ sc` swaps (Phase 1) and single `dec` shifts across plain `sc` stitches (Phase 2), filtering locally in `O(W)` / `O(decCount)` before replaying the entire pattern from the foundation.
+  - When mirror shaping is enabled (with a known gap), moves stay strictly on the editable side of the marker.
+  - When only edge rules are enabled, moves may cross a marker (without moving an already-correct preserved edge stitch) so repairs like the reviewed fixtures are discovered and replayed against all markers.
+  - `Apply` is enabled only when the edited row keeps its original count, satisfies every enabled local rule, and introduces no new marker loss (including on the edited row itself) or downstream `fail`, `unavailable`, or stopping error.
+  - When separate single moves satisfy conflicting enabled rules, no candidate is generated and the conflicting partial moves are reported with rule-specific labels.
 - **Independent reference simulator (`tests/reference.ts`):** deliberately imports nothing from `src/core/`. It simulates rows with an explicit `gap` sentinel token inside a physical stitch strip and checks mirror symmetry using outward distance signatures from the gap rather than `2k + 1 - i`.
 
 ## Verification Results
 
 All results below were measured locally against this repository:
 
-- **Single-command test suite (`npm test`):** **4 test files, 59 passed (59)** in ~1.8 s (`tests/checker.test.ts`: 34, `tests/workflow.test.ts`: 10, `tests/properties.test.ts`: 8, `tests/state.test.ts`: 7).
+- **Single-command test suite (`npm test`):** **4 test files, 62 passed (62)** in ~1.8 s (`tests/checker.test.ts`: 37, `tests/workflow.test.ts`: 10, `tests/properties.test.ts`: 8, `tests/state.test.ts`: 7).
 - **Exhaustive small-row comparison:** `tests/properties.test.ts` enumerates every legal one-row sequence of `sc`/`inc`/`dec` for widths **1–6** (`287` sequences, **3,056 checks** across both directions and all gaps plus no marker), plus every legal sequence including **`inc3`** for widths **1–4** with `edgeDec` and `singleEdge` (`left`/`right`) against `tests/reference.ts`.
 - **Seeded multi-row, multi-marker, & repair differential oracles (run on every `npm test`):** `tests/properties.test.ts` runs **400 deterministic seeded multi-row patterns** against `simulatePattern`, **200 deterministic seeded multi-marker rows** (`2–4` simultaneous markers) against `simulateRow`, and **200 deterministic seeded multi-row repair patterns** against a full brute-force `checkPattern` oracle.
 - **Pure UI state, undo/redo, URL hash & JSON tests (`tests/state.test.ts`):** exercises state transitions, `undoState`/`redoState`, `#pattern=...` shareable hash encoding/decoding (including bad/oversized hashes), `formatPlainReport`, strict JSON validation, and every sample file under `examples/`.
@@ -80,7 +83,7 @@ All results below were measured locally against this repository:
 - **Adversarial review & external differential fuzzing:** two independent subagent audits (plus a final targeted pass) verified fixes for `fail → worse fail` regressions, `100 × 200` replay speed, `partialFixes` wording (including **4,000** `mirror+edge` fuzz cases with 0 bugs), **9,000** brute-force differential repair checks (0 mismatches), **29/29** Unicode `Cc`/`Cf`/`Zs`/`Zl`/`Zp` characters plus `CGJ` (`U+034F`), `print.ts` notices, `main.ts` state sync, modal `Tab`/`Escape` focus trapping, and subpath hosting (`vite.config.ts` `base: './'`).
 - **Real browser verification (headless Chrome via Playwright against `dist/`):** verified initial 2 & 7 pass, live rule switch to exact-edge fail, manual edit to 3 & 7 with linked highlight, safe apply, 3-row blocked downstream marker loss with visual **Before / After** replay strips (`3` diff rows, `LOST` tag), **60s judge tour** buttons, **Copy report**, **Import / export JSON** (rejecting `__proto__` and loading a valid 2-row pattern), conflicting rules, `dc` and `201sc` rejections, printable sampler modal, `@media print` card isolation, `Tab`/`Escape` focus trap, subpath `/pattern-witness/` hosting, and zero horizontal overflow at `390px` — **0 console errors, 0 page errors**.
 
-*Note: the Playwright browser scripts were run outside the repository during development and are not committed here; `npm test` and `npm run verify:mutations` reproduce the full 50-test suite and 8-mutation check directly.*
+*Note: the Playwright browser scripts were run outside the repository during development and are not committed here; `npm test` and `npm run verify:mutations` reproduce the full 62-test suite and 11-mutation check directly.*
 
 ## Covered & Unsupported Cases
 
@@ -110,7 +113,7 @@ All results below were measured locally against this repository:
 - **[Seitz et al. (2021)](https://www.hpi.uni-potsdam.de/hirschfeld/publications/media/SeitzLinckeReinHirschfeld_2021_LanguageAndToolSupportFor3DCrochetPatternsVirtualCrochetWithAGraphStructure_HPI137.pdf)** — graph-based crochet pattern verification research.
 - **[Craft Yarn Council chart symbols](https://media.craftyarncouncil.com/standards/crochet-chart-symbols)** — standard chart symbol guidance (motivating the explicit key and plain US wording on sampler cards).
 
-Pattern Witness focuses narrowly on applying **two independent, author-declared placement rules** (mirror shaping around a carried marker and exact-edge widening) to an unchanged, count-correct excerpt and **replaying proposed single-increase edits across turns** before allowing Apply.
+Pattern Witness focuses narrowly on applying **four independent, author-declared placement rules** (mirror shaping around the primary carried marker, exact-edge widening, exact-edge narrowing, and single-edge asymmetric widening) to an unchanged, count-correct excerpt and **replaying proposed single-increase swaps and single-decrease shifts across turns** before allowing Apply.
 
 ### Provenance & Claim Limits
 - Most built-in presets are labeled **Constructed example**. Two presets are labeled **Published control (adapted)**: the 3-stitch exact-edge control adapted from Modern Grace Design's *Easy Crochet Triangle* row 4, and the 8-stitch mirrored-decreases control adapted from Sandi Marshall's triangle row 2.
@@ -147,7 +150,7 @@ src/
 examples/                   Importable sample JSON fixtures
 scripts/
   check.mjs                 Terminal CLI runner sharing src/core via in-memory esbuild
-  mutation-check.mjs        Isolated 8-mutation test runner (npm run verify:mutations)
+  mutation-check.mjs        Isolated 11-mutation test runner (npm run verify:mutations)
 tests/
   fixtures/reviewed.ts      Hand-traced multi-row and edge fixtures
   reference.ts              Independent 1-row and multi-row token-strip simulator

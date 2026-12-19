@@ -33,6 +33,7 @@ export interface MarkerChange {
   field: 'inputGap' | 'outputGap';
   before: number | null;
   after: number | null;
+  label?: string;
 }
 
 export interface CheckChange {
@@ -286,11 +287,31 @@ function compareReports(
     const rowNumber = i + 1;
     if (!beforeRow || !afterRow) continue;
 
-    if (beforeRow.trace.inputGap !== afterRow.trace.inputGap) {
-      markerChanges.push({ row: rowNumber, field: 'inputGap', before: beforeRow.trace.inputGap, after: afterRow.trace.inputGap });
+    const bIn = beforeRow.trace.inputGaps.join(',');
+    const aIn = afterRow.trace.inputGaps.join(',');
+    if (beforeRow.trace.inputGap !== afterRow.trace.inputGap || bIn !== aIn) {
+      markerChanges.push({
+        row: rowNumber,
+        field: 'inputGap',
+        before: beforeRow.trace.inputGap,
+        after: afterRow.trace.inputGap,
+        label: bIn !== aIn && (beforeRow.trace.inputGaps.length > 1 || afterRow.trace.inputGaps.length > 1)
+          ? `${bIn || 'none'} → ${aIn || 'none'}`
+          : undefined,
+      });
     }
-    if (beforeRow.trace.outputGap !== afterRow.trace.outputGap) {
-      markerChanges.push({ row: rowNumber, field: 'outputGap', before: beforeRow.trace.outputGap, after: afterRow.trace.outputGap });
+    const bOut = beforeRow.trace.outputGaps.join(',');
+    const aOut = afterRow.trace.outputGaps.join(',');
+    if (beforeRow.trace.outputGap !== afterRow.trace.outputGap || bOut !== aOut) {
+      markerChanges.push({
+        row: rowNumber,
+        field: 'outputGap',
+        before: beforeRow.trace.outputGap,
+        after: afterRow.trace.outputGap,
+        label: bOut !== aOut && (beforeRow.trace.outputGaps.length > 1 || afterRow.trace.outputGaps.length > 1)
+          ? `${bOut || 'none'} → ${aOut || 'none'}`
+          : undefined,
+      });
     }
 
     const regressedFailRules = new Set<Rule>();
@@ -326,17 +347,19 @@ function compareReports(
       const key = findingKey(finding);
       if (beforeKeys.has(key)) {
         unchangedFindings.push(finding);
+      } else if (finding.kind === 'loss' && rowNumber >= targetRowNumber) {
+        // Block any move that newly consumes a marker, including on the edited row itself.
+        if (rowNumber > targetRowNumber) newDownstreamFindings.push(finding);
+        regressions.push({
+          row: rowNumber,
+          rule: finding.rule,
+          kind: 'loss',
+          message: finding.message,
+          positions: finding.positions,
+        });
       } else if (rowNumber > targetRowNumber) {
         newDownstreamFindings.push(finding);
-        if (finding.kind === 'loss') {
-          regressions.push({
-            row: rowNumber,
-            rule: finding.rule,
-            kind: 'loss',
-            message: finding.message,
-            positions: finding.positions,
-          });
-        } else if (finding.kind === 'fail' && !regressedFailRules.has(finding.rule)) {
+        if (finding.kind === 'fail' && !regressedFailRules.has(finding.rule)) {
           // Catch fail -> worse fail where row verdict stayed 'fail' yet gained new failing stitches.
           regressions.push({
             row: rowNumber,
@@ -665,11 +688,19 @@ export function suggestRepair(pattern: PatternInput, rowIndex: number, preserve:
   }
 
   // Phase 2: Single dec shift repair (used when dec placement fails mirror or exact-edge narrowing).
-  const needsDecMove = decPairs.length > 0 && (
+  const canFixEdgeDec = !targetInput.edgeDec || (inputWidth >= 4 && decPairs.length === 2 && incPositions.length === 0 && inc3Positions.length === 0);
+  const needsDecMove = decPairs.length > 0 && canFixEdgeDec && (
     (targetInput.edgeDec && targetRow.checks.edgeDec.verdict === 'fail')
     || (targetInput.mirror && targetRow.checks.mirror.verdict === 'fail' && !decMirrorOk)
   );
   if (needsDecMove && !targetInput.edge && singleEdge === 'none') {
+    const incMirrorOk = inputGap !== null && incPositions.every(p => {
+      const r = 2 * inputGap + 1 - p;
+      return r >= 1 && r <= inputWidth && incSet.has(r);
+    });
+    const spanSide = (start: number, gap: number): 'left' | 'right' | 'span' => (
+      start <= gap && start + 1 > gap ? 'span' : start + 1 <= gap ? 'left' : 'right'
+    );
     const decMoves: { fromStart: number; toStart: number; crossedGap: boolean }[] = [];
     for (const [fromStart] of decPairs) {
       for (let toStart = 1; toStart <= inputWidth - 1; toStart++) {
@@ -683,44 +714,38 @@ export function suggestRepair(pattern: PatternInput, rowIndex: number, preserve:
           if (preserve === 'left' && fromStart === 1) continue;
           if (preserve === 'right' && fromStart + 1 === inputWidth) continue;
         }
-        const crossedGap = inputGap !== null && (fromStart <= inputGap) !== (toStart <= inputGap);
+        const crossedGap = inputGap !== null && spanSide(fromStart, inputGap) !== spanSide(toStart, inputGap);
         decMoves.push({ fromStart, toStart, crossedGap });
       }
     }
     decMoves.sort((a, b) => Math.abs(a.toStart - a.fromStart) - Math.abs(b.toStart - b.fromStart) || a.fromStart - b.fromStart || a.toStart - b.toStart);
 
     for (const { fromStart, toStart, crossedGap } of decMoves) {
+      // Check local O(decCount) rules before allocating the full stitch array in buildMovedDecText.
+      const nextDecs = decPairs.map(([a, b]) => (a === fromStart ? [toStart, toStart + 1] : [a, b]));
+      const passesEdgeDec = !targetInput.edgeDec || (
+        nextDecs.some(([a, b]) => a === 1 && b === 2)
+        && nextDecs.some(([a, b]) => a === inputWidth - 1 && b === inputWidth)
+      );
+      let passesMirror = true;
+      if (targetInput.mirror) {
+        if (inputGap === null || !incMirrorOk || !inc3MirrorOk) {
+          passesMirror = false;
+        } else {
+          const nextDecKeys = new Set(nextDecs.map(d => d.join(',')));
+          passesMirror = nextDecs.every(([a, b]) => {
+            const ra = 2 * inputGap + 1 - b;
+            const rb = 2 * inputGap + 1 - a;
+            return ra >= 1 && rb <= inputWidth && nextDecKeys.has(`${ra},${rb}`);
+          });
+        }
+      }
+      if (!passesEdgeDec || !passesMirror) continue;
+
       const moved = buildMovedDecText(targetRow, fromStart, toStart);
       if (!moved) continue;
       pairsScanned++;
 
-      // Local O(decCount) check for exact-edge narrowing and mirror symmetry before full replay.
-      const nextDecs = decPairs.map(([a, b]) => (a === fromStart ? [toStart, toStart + 1] : [a, b]));
-      const passesEdgeDec = !targetInput.edgeDec || (
-        inputWidth >= 4
-        && incPositions.length === 0
-        && inc3Positions.length === 0
-        && nextDecs.length === 2
-        && nextDecs.some(([a, b]) => a === 1 && b === 2)
-        && nextDecs.some(([a, b]) => a === inputWidth - 1 && b === inputWidth)
-      );
-      const nextDecKeys = new Set(nextDecs.map(d => d.join(',')));
-      const incMirrorOk = inputGap !== null && incPositions.every(p => {
-        const r = 2 * inputGap + 1 - p;
-        return r >= 1 && r <= inputWidth && incSet.has(r);
-      });
-      const passesMirror = !targetInput.mirror || (
-        inputGap !== null
-        && incMirrorOk
-        && inc3MirrorOk
-        && nextDecs.every(([a, b]) => {
-          const ra = 2 * inputGap + 1 - b;
-          const rb = 2 * inputGap + 1 - a;
-          return ra >= 1 && rb <= inputWidth && nextDecKeys.has(`${ra},${rb}`);
-        })
-      );
-
-      if (!passesEdgeDec || !passesMirror) continue;
       const safeResult = tryEvaluate('dec', fromStart, toStart, crossedGap, moved.text, {
         fromInstruction: moved.fromInstruction,
         toInstruction: moved.toInstruction,
@@ -748,17 +773,21 @@ export function suggestRepair(pattern: PatternInput, rowIndex: number, preserve:
     };
   }
 
-  if (targetInput.mirror && targetInput.edge && partialFixes.length >= 2) {
-    const mirrorFix = partialFixes.find(f => f.rule === 'mirror');
-    const edgeFix = partialFixes.find(f => f.rule === 'edge');
+  const enabledRules: PartialRuleFix['rule'][] = [];
+  if (targetInput.mirror) enabledRules.push('mirror');
+  if (targetInput.edge) enabledRules.push('edge');
+  if (targetInput.edgeDec) enabledRules.push('edgeDec');
+  if (singleEdge !== 'none') enabledRules.push('singleEdge');
+
+  if (enabledRules.length >= 2 && partialFixes.length >= 2) {
+    const first = partialFixes[0];
+    const second = partialFixes[1];
     return {
       row: rowNumber,
       preserve,
       status: 'none',
       canApply: false,
-      reason: mirrorFix && edgeFix
-        ? `No single swap satisfies both enabled rules. Moving increase ${mirrorFix.fromPosition} to ${mirrorFix.toPosition} satisfies mirror shaping; moving increase ${edgeFix.fromPosition} to ${edgeFix.toPosition} satisfies exact-edge widening.`
-        : 'No single swap satisfies both enabled rules.',
+      reason: `No single swap satisfies all enabled rules. Moving increase ${first.fromPosition} to ${first.toPosition} satisfies ${CHECK_LABELS[first.rule]}; moving increase ${second.fromPosition} to ${second.toPosition} satisfies ${CHECK_LABELS[second.rule]}.`,
       conflictingFindings,
       partialFixes,
       evaluatedSwaps,
@@ -766,14 +795,16 @@ export function suggestRepair(pattern: PatternInput, rowIndex: number, preserve:
     };
   }
 
-  if (targetInput.mirror && targetInput.edge && partialFixes.length === 1) {
+  if (enabledRules.length >= 2 && partialFixes.length === 1) {
     const only = partialFixes[0];
-    const otherRule = only.rule === 'mirror' ? 'edge' : 'mirror';
-    const other = otherRule === 'mirror' ? 'mirror shaping' : 'exact-edge widening';
-    const fixed = only.rule === 'mirror' ? 'mirror shaping' : 'exact-edge widening';
-    const reason = targetRow.checks[otherRule].verdict === 'pass'
-      ? `No single swap satisfies both enabled rules. Moving increase ${only.fromPosition} to ${only.toPosition} fixes ${fixed}, but breaks ${other} (which currently passes).`
-      : `No single swap satisfies both enabled rules. Moving increase ${only.fromPosition} to ${only.toPosition} fixes ${fixed} alone, but no single move satisfies ${other}.`;
+    const otherRules = enabledRules.filter(r => r !== only.rule);
+    const passingOther = otherRules.find(r => targetRow.checks[r].verdict === 'pass');
+    const targetOther = passingOther ?? otherRules[0];
+    const fixed = CHECK_LABELS[only.rule];
+    const other = CHECK_LABELS[targetOther];
+    const reason = passingOther
+      ? `No single swap satisfies all enabled rules. Moving increase ${only.fromPosition} to ${only.toPosition} fixes ${fixed}, but breaks ${other} (which currently passes).`
+      : `No single swap satisfies all enabled rules. Moving increase ${only.fromPosition} to ${only.toPosition} fixes ${fixed} alone, but no single move satisfies ${other}.`;
     return {
       row: rowNumber,
       preserve,

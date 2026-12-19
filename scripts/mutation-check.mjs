@@ -38,8 +38,8 @@ const mutations = [
   {
     name: 'Drop fail->worse-fail downstream regression check',
     file: 'src/core/repair.ts',
-    target: "else if (finding.kind === 'fail' && !regressedFailRules.has(finding.rule)) {",
-    replacement: 'else if (false) {',
+    target: "if (finding.kind === 'fail' && !regressedFailRules.has(finding.rule)) {",
+    replacement: 'if (false) {',
   },
   {
     name: 'Break swapSatisfiesMirror off-by-1',

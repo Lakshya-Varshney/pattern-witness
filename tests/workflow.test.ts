@@ -257,5 +257,16 @@ describe('end-to-end judge workflow and rendered outputs', () => {
 
     const singleEx = EXAMPLES.find(e => e.id === 'one-edge-asymmetric')!;
     expect(renderVerdictsHtml(singleEx.pattern, checkPattern(singleEx.pattern), null)).toContain('Single edge');
+
+    const singlePartial = {
+      width: '6',
+      marker: '3',
+      direction: 'ltr' as const,
+      confirmTurning: true,
+      rows: [{ text: 'sc inc 4sc', expected: '', replacement: '', mirror: true, edge: false, singleEdge: 'left' as const, setup: 'uncounted' as const }],
+    };
+    const spHtml = renderRepairHtml(checkPattern(singlePartial), 0, 'right', suggestRepair(singlePartial, 0, 'right'));
+    expect(spHtml).toContain('Single-edge widening alone:');
+    expect(spHtml).not.toContain('Exact-edge alone:');
   });
 });

@@ -9,6 +9,7 @@ export function traceRow(
   direction: Direction,
   inputWidth: number,
   inputGapsOrSingle: number | number[] | null,
+  hasPrimaryMarker = true,
 ): TraceResult {
   const inputGaps = inputGapsOrSingle === null
     ? []
@@ -85,8 +86,8 @@ export function traceRow(
     .map(g => leftCounts.get(g) ?? 0)
     .sort((a, b) => a - b);
 
-  // Primary marker mirrors legacy single-gap behavior when the first gap survives or is lost.
-  const primaryInput = inputGaps.length ? inputGaps[0] : null;
+  // Keep primary mirror marker inactive after prior primary loss even if secondary markers survive.
+  const primaryInput = hasPrimaryMarker && inputGaps.length ? inputGaps[0] : null;
   const primaryLost = primaryInput !== null ? lostGaps.find(l => l.gap === primaryInput)?.operation : undefined;
   const primaryOutput = primaryInput === null || primaryLost ? null : (leftCounts.get(primaryInput) ?? 0);
 
