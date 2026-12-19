@@ -31,6 +31,7 @@ The build is in `dist/`. Serve that directory with a static HTTP server to use i
 2. Open **Safe repair (3 & 7)**. With the left side preserved, the proposed move is **7 → 6**. Open **Print sampler card** to compare the two versions, close it, then click **Apply verified repair**. The row still produces **ten** and passes mirror shaping.
 3. Open **Blocked marker loss (3 rows)**. Moving **5 → 8** passes row 1 locally but moves its output marker from **8 to 7**. In row 2, the right-to-left decrease over physical **8 and 7** now consumes that marker. Row 2 changes from fail to unavailable, and row 3 changes from pass to unavailable. The counts remain **10, 9, 11**. Apply stays disabled.
 4. Open **Conflicting rules (gap 3)**. The edge rule requires moving the increase from 7 to 8, while mirror shaping around gap 3 requires moving it to 6. The checker offers no applicable single move.
+5. Open **Compare a manual edit**, click **Pin baseline**, then replace row 1 with `sc inc 5sc inc`. Counts stay **10, 8, and 10**. The panel shows row 1's output marker moving from **8 to 7** and identifies the same written decrease in row 2 as the first new consequence. Click the finding to highlight physical **7–8** and the `2dec` token. Undo to return to the pinned version.
 
 Try **Unsupported stitch** or **Oversized repeat** from the preset menu. For a three-stitch edge control, use width 3, no marker, and `inc sc inc`. Changing it to `inc inc sc` keeps the count at five and fails the edge rule. The control is adapted from Modern Grace Design's *Easy Crochet Triangle*, row 4. [Published pattern](https://moderngracedesign.blogspot.com/2024/02/hello-friends-just-quick-pattern-post.html)
 
@@ -68,11 +69,11 @@ Supported repairs move one `inc` by swapping it with a single crochet, or move o
 
 | Check | What the judge can reproduce |
 |---|---|
-| `npm test` | **68 passing tests in 5 files**. Includes hand-traced fixtures, source-coordinate checks, malformed and ambiguous inputs, replay, print rendering, JSON and CLI behavior. |
+| `npm test` | **73 passing tests in 6 files**. Includes hand-traced fixtures, source-coordinate checks, malformed and ambiguous inputs, baseline comparison, repair replay, print rendering, JSON and CLI behavior. |
 | Independent simulation | **3,056** small-row cases cover every legal `sc`/`inc`/`dec` sequence at widths 1–6, both directions and every gap plus no marker. Another **2,232** cases exercise `inc3`, narrowing and single-edge rules at widths 1–4. |
 | Seeded checks | **400** multi-row patterns and **200** multi-marker rows against the independent simulator, plus **200** multi-row repair searches against brute-force enumeration and production replay. |
 | `npm run verify:mutations` | **12 of 12** deliberate defects caught. The script first requires the unmodified suite to pass in a temporary copy. Each caught mutation must fail a test assertion. |
-| Production browser smoke check | Rule switch and undo, right-to-left source linking, safe application, print layout, blocked marker loss, conflict, ambiguous JSON, malformed notation, mobile width and nested-path hosting. |
+| Production browser smoke check | Rule switch and undo, right-to-left source linking, safe application, print layout, blocked marker loss, manual baseline comparison, conflict, ambiguous JSON, malformed notation, mobile width and nested-path hosting. |
 
 To rerun the browser smoke check against the production bundle, use Playwright's Chromium.
 
@@ -99,4 +100,4 @@ node scripts/check.mjs examples/downstream-marker-loss.json --repair
 
 ## AI assistance
 
-Antigravity (Gemini Helium) assisted with the existing implementation, including repair, JSON/CLI tooling, the browser UI and state controller, testing, CI and documentation. OpenAI Codex contributed initial checker scaffolding, then independently audited the existing implementation. Codex reproduced the marker-identity bug and invalid mutation baseline, implemented and tested the replay, input, CLI, print and interaction fixes, wrote the repeatable browser check, and revised this handoff. The examples and verification results above distinguish executed software checks from the unmeasured designer workflow.
+Antigravity (Gemini Helium) assisted with the existing implementation, including repair, JSON/CLI tooling, the browser UI and state controller, testing, CI and documentation. OpenAI Codex contributed initial checker scaffolding, then independently audited the existing implementation. Codex reproduced the marker-identity bug and invalid mutation baseline, implemented and tested the replay, input, CLI, print and interaction fixes, wrote the repeatable browser check, and revised this handoff. Codex brainstormed and implemented the approved baseline comparison, hand-traced the demo fixture, and verified it with unit tests and Chromium. The examples and verification results above distinguish executed software checks from the unmeasured designer workflow.

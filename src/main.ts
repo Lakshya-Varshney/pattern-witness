@@ -1,6 +1,7 @@
 import { EXAMPLES } from './core/examples';
 import { decodePatternHash, encodePatternHash, formatPlainReport, isValidSide, parsePatternJson, serializePatternJson } from './core/io';
 import type { Direction, Setup } from './core/model';
+import { renderBaselineHtml } from './ui/baseline';
 import { renderDiagramHtml } from './ui/diagram';
 import { renderEditorHtml } from './ui/editor';
 import { esc } from './ui/escape';
@@ -9,11 +10,13 @@ import { renderRepairHtml, renderVerdictsHtml } from './ui/results';
 import {
   addRowState,
   applyRepairState,
+  clearBaselineState,
   createInitialState,
   evaluateState,
   importPatternState,
   loadExampleState,
   moveRowState,
+  pinBaselineState,
   redoState,
   removeRowState,
   resetExampleState,
@@ -38,6 +41,7 @@ const JUDGE_STEPS = [
   { id: 'eight-stitch-safe-repair', label: '2. Safe repair (3 & 7)' },
   { id: 'downstream-marker-loss', label: '3. Blocked marker loss (3 rows)' },
   { id: 'conflicting-local-rules', label: '4. Conflicting rules (gap 3)' },
+  { id: 'baseline-manual-edit', label: '5. Compare a manual edit' },
 ];
 
 let state = createInitialState();
@@ -162,12 +166,14 @@ function syncHistoryButtons(): void {
 }
 
 function renderOutputsOnly(): void {
-  const { report, repair, effectiveRepairIndex } = evaluateState(state);
+  const { report, repair, effectiveRepairIndex, comparison } = evaluateState(state);
+  const baselineSlot = appEl!.querySelector<HTMLDivElement>('#baseline-slot');
   const verdictSlot = appEl!.querySelector<HTMLDivElement>('#verdicts-slot');
   const diagramSlot = appEl!.querySelector<HTMLDivElement>('#diagram-slot');
   const repairSlot = appEl!.querySelector<HTMLDivElement>('#repair-slot');
   const printSlot = appEl!.querySelector<HTMLDivElement>('#print-area');
 
+  if (baselineSlot) baselineSlot.innerHTML = renderBaselineHtml(comparison, !report.stopped, state.selection);
   if (verdictSlot) verdictSlot.innerHTML = renderVerdictsHtml(state.pattern, report, state.selection, state.copyNotice);
   if (diagramSlot) diagramSlot.innerHTML = renderDiagramHtml(state.pattern, report.rows, state.selection, repair);
   if (repairSlot) repairSlot.innerHTML = renderRepairHtml(report, effectiveRepairIndex, state.preserve, repair);
@@ -221,6 +227,7 @@ function renderFull(): void {
       <main class="workspace-grid">
         <section id="editor-slot">${renderEditorHtml(state.pattern, state.activeRowIndex)}</section>
         <section>
+          <div id="baseline-slot"></div>
           <div id="verdicts-slot"></div>
           <div id="diagram-slot"></div>
           <div id="repair-slot"></div>
@@ -373,7 +380,14 @@ appEl.addEventListener('click', event => {
   } else if (action === 'move-row-down') {
     state = moveRowState(state, Number(button.dataset.index), 1);
     renderFull();
+  } else if (action === 'pin-baseline' || action === 'clear-baseline') {
+    state = action === 'pin-baseline' ? pinBaselineState(state) : clearBaselineState(state);
+    renderOutputsOnly();
+    const nextButton = state.baseline ? 'clear-baseline' : 'pin-baseline';
+    const next = appEl!.querySelector<HTMLButtonElement>(`[data-action="${nextButton}"]:not(:disabled)`);
+    (next ?? appEl!.querySelector<HTMLElement>('#baseline-slot .panel-title'))?.focus({ preventScroll: true });
   } else if (action === 'select-finding') {
+    const slot = button.closest('#baseline-slot') ? '#baseline-slot' : '#verdicts-slot';
     const row = Number(button.dataset.row);
     const fi = Number(button.dataset.findingIndex);
     const positions = button.dataset.positions
@@ -382,7 +396,7 @@ appEl.addEventListener('click', event => {
     const instruction = button.dataset.instruction ? Number(button.dataset.instruction) : undefined;
     state = selectStitchState(state, { row, positions, instruction, findingIndex: fi, source: 'finding' });
     renderOutputsOnly();
-    appEl!.querySelector<HTMLButtonElement>(`[data-action="select-finding"][data-row="${row}"][data-finding-index="${fi}"]`)?.focus({ preventScroll: true });
+    appEl!.querySelector<HTMLButtonElement>(`${slot} [data-action="select-finding"][data-row="${row}"][data-finding-index="${fi}"]`)?.focus({ preventScroll: true });
     const cell = appEl!.querySelector<HTMLElement>(`[data-diagram-row="${row}"] .fabric-cell.highlighted`);
     const strip = cell?.closest<HTMLElement>('.diagram-scroll');
     if (cell && strip) {

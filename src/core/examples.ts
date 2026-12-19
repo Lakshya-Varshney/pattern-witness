@@ -95,6 +95,22 @@ export const EXAMPLES: PatternExample[] = [
     }),
   },
   {
+    id: 'baseline-manual-edit',
+    label: 'Compare a manual edit: same counts, lost marker',
+    category: 'demo',
+    provenance: 'Constructed example',
+    summary: 'Pin the baseline, then replace row 1 with sc inc 5sc inc. All three counts stay the same. Look for the first new finding.',
+    pattern: base({
+      width: '8',
+      marker: '6',
+      rows: [
+        { text: 'inc 3sc inc 3sc', expected: '10', replacement: '', mirror: false, edge: false, setup: 'uncounted' },
+        { text: '2dec 6sc', expected: '8', replacement: '', mirror: true, edge: false, setup: 'uncounted' },
+        { text: '6sc 2inc', expected: '10', replacement: '', mirror: true, edge: false, setup: 'uncounted' },
+      ],
+    }),
+  },
+  {
     id: 'downstream-mirror-break',
     label: 'Blocked repair: breaks next row mirror (2 rows)',
     category: 'multi-row',

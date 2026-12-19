@@ -1,3 +1,4 @@
+import { compareBaseline, pinBaseline, type BaselineComparison, type BaselineSnapshot } from '../core/baseline';
 import { checkPattern } from '../core/check';
 import { EXAMPLES, clonePattern } from '../core/examples';
 import { MAX_ROWS, emptyRow, type Direction, type PatternInput, type Report, type Setup, type Side, type SingleEdge } from '../core/model';
@@ -20,12 +21,15 @@ export interface AppState {
   showJsonModal: boolean;
   jsonError: string;
   copyNotice: string;
+  baseline: BaselineSnapshot | null;
+  baselineStructureChanged: boolean;
 }
 
 export interface EvaluatedState {
   report: Report;
   repair: RepairResult | null;
   effectiveRepairIndex: number;
+  comparison: BaselineComparison | null;
 }
 
 function pushHistory(state: AppState): Pick<AppState, 'past' | 'future'> {
@@ -53,6 +57,8 @@ export function createInitialState(exampleId = EXAMPLES[0].id): AppState {
     showJsonModal: false,
     jsonError: '',
     copyNotice: '',
+    baseline: null,
+    baselineStructureChanged: false,
   };
 }
 
@@ -76,7 +82,19 @@ export function evaluateState(state: AppState): EvaluatedState {
   const repair = report.rows.length > 0 && report.rows[effectiveRepairIndex]
     ? suggestRepair(state.pattern, effectiveRepairIndex, state.preserve)
     : null;
-  return { report, repair, effectiveRepairIndex };
+  const comparison: BaselineComparison | null = state.baseline && (state.baselineStructureChanged
+    ? { status: 'paused', reason: 'structure' }
+    : compareBaseline(state.baseline, state.pattern, report));
+  return { report, repair, effectiveRepairIndex, comparison };
+}
+
+export function pinBaselineState(state: AppState): AppState {
+  const baseline = pinBaseline(state.pattern);
+  return baseline ? { ...state, baseline, baselineStructureChanged: false } : state;
+}
+
+export function clearBaselineState(state: AppState): AppState {
+  return { ...state, baseline: null, baselineStructureChanged: false };
 }
 
 export function undoState(state: AppState): AppState {
@@ -125,6 +143,8 @@ export function loadExampleState(state: AppState, id: string): AppState {
     exampleId: ex.id,
     lastLoadedExampleId: ex.id,
     pattern,
+    baseline: null,
+    baselineStructureChanged: false,
     activeRowIndex: 0,
     repairRowIndex: autoPickRepairRow(pattern),
     preserve: 'left',
@@ -142,6 +162,8 @@ export function startNewSwatchState(state: AppState): AppState {
     ...state,
     ...pushHistory(state),
     exampleId: '',
+    baseline: null,
+    baselineStructureChanged: false,
     pattern: {
       width: '6',
       marker: '3',
@@ -164,6 +186,8 @@ export function importPatternState(state: AppState, pattern: PatternInput): AppS
     ...pushHistory(state),
     exampleId: '',
     pattern: cloned,
+    baseline: null,
+    baselineStructureChanged: false,
     activeRowIndex: 0,
     repairRowIndex: autoPickRepairRow(cloned),
     preserve: 'left',
@@ -250,7 +274,10 @@ export function addRowState(state: AppState): AppState {
   const pattern = clonePattern(state.pattern);
   pattern.rows.push({ ...emptyRow(), setup: 'uncounted' });
   const nextIndex = pattern.rows.length - 1;
-  return { ...state, ...pushHistory(state), exampleId: '', pattern, activeRowIndex: nextIndex, repairRowIndex: nextIndex, copyNotice: '' };
+  return {
+    ...state, ...pushHistory(state), exampleId: '', pattern, activeRowIndex: nextIndex, repairRowIndex: nextIndex,
+    copyNotice: '', baselineStructureChanged: state.baseline !== null,
+  };
 }
 
 export function removeRowState(state: AppState, index: number): AppState {
@@ -261,7 +288,10 @@ export function removeRowState(state: AppState, index: number): AppState {
   let repairRowIndex = state.repairRowIndex;
   if (repairRowIndex > index) repairRowIndex--;
   else if (repairRowIndex >= pattern.rows.length) repairRowIndex = pattern.rows.length - 1;
-  return { ...state, ...pushHistory(state), exampleId: '', pattern, activeRowIndex, repairRowIndex, selection: null, copyNotice: '' };
+  return {
+    ...state, ...pushHistory(state), exampleId: '', pattern, activeRowIndex, repairRowIndex,
+    selection: null, copyNotice: '', baselineStructureChanged: state.baseline !== null,
+  };
 }
 
 export function moveRowState(state: AppState, index: number, delta: -1 | 1): AppState {
@@ -275,7 +305,10 @@ export function moveRowState(state: AppState, index: number, delta: -1 | 1): App
   if (repairRowIndex === index) repairRowIndex = target;
   else if (repairRowIndex === target) repairRowIndex = index;
 
-  return { ...state, ...pushHistory(state), exampleId: '', pattern, activeRowIndex: target, repairRowIndex, selection: null, copyNotice: '' };
+  return {
+    ...state, ...pushHistory(state), exampleId: '', pattern, activeRowIndex: target, repairRowIndex,
+    selection: null, copyNotice: '', baselineStructureChanged: state.baseline !== null,
+  };
 }
 
 export function selectStitchState(state: AppState, selection: Selection): AppState {

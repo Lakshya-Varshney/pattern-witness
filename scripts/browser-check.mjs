@@ -74,6 +74,38 @@ try {
   assert.equal(await page.locator('[data-action="apply-repair"]').count(), 0);
   console.log('PASS: replay shows the row 2 loss and row 3 regression, and conflicts offer no candidate');
 
+  await demo('baseline-manual-edit');
+  const baseline = page.locator('#baseline-slot');
+  await baseline.getByRole('button', { name: 'Pin baseline' }).click();
+  await rowText.fill('sc inc 5sc inc');
+  assert.match(await baseline.innerText(), /All output counts match the baseline/);
+  assert.match(await baseline.innerText(), /First new consequence in row 2/);
+  assert.match(await baseline.locator('[data-baseline-row="1"]').innerText(), /Output gap 8 → 7/);
+  assert.match(await baseline.locator('[data-baseline-row="3"]').innerText(), /mirror shaping pass → unavailable/);
+  await baseline.getByRole('button', { name: /consumes the marker/ }).click();
+  await page.locator('[data-diagram-row="2"] .fabric-cell.highlighted[data-positions="7,8"][data-instruction="2"]').waitFor();
+  const linkedToken = page.locator('[data-diagram-row="2"] .token-chip.highlighted');
+  assert.equal(await linkedToken.innerText(), '2dec');
+  assert.equal(await baseline.locator('.finding-btn.selected:focus').count(), 1);
+  await page.getByRole('button', { name: 'Undo', exact: true }).click();
+  assert.match(await baseline.innerText(), /draft matches the pinned baseline/i);
+  await page.getByRole('button', { name: 'Redo', exact: true }).click();
+  await page.locator('[data-field="row-mirror"][data-index="1"]').uncheck();
+  await baseline.locator('[data-baseline-status="paused"]').waitFor();
+  await page.locator('[data-field="row-mirror"][data-index="1"]').check();
+  await baseline.locator('[data-baseline-status="compared"]').waitFor();
+  await rowText.fill('dc');
+  assert.match(await baseline.innerText(), /Draft trace stopped at row 1/);
+  assert.doesNotMatch(await baseline.innerText(), /No new failures/);
+  await rowText.fill('sc inc 5sc inc');
+  await page.setViewportSize({ width: 390, height: 844 });
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  await baseline.getByRole('button', { name: 'Clear baseline' }).click();
+  await baseline.getByRole('button', { name: 'Pin baseline' }).waitFor();
+  assert.equal(await rowText.inputValue(), 'sc inc 5sc inc');
+  console.log('PASS: pinned baseline sees count-preserving marker loss, links the decrease, and handles undo and invalid drafts');
+
   await page.getByRole('button', { name: 'Import / export JSON' }).click();
   const json = page.getByRole('textbox', { name: 'Pattern JSON' });
   const pattern = { width: '8', direction: 'ltr', confirmTurning: true, rows: [{ text: '8sc', exactEdge: true }] };

@@ -165,6 +165,17 @@ html, body {
   margin-top: 16px;
 }
 
+#baseline-slot {
+  margin-bottom: 16px;
+}
+
+.baseline-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 6px;
+}
+
 .panel-header {
   display: flex;
   justify-content: space-between;

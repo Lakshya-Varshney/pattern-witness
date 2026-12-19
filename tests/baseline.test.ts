@@ -1,0 +1,81 @@
+import { describe, expect, it } from 'vitest';
+import { compareBaseline, pinBaseline } from '../src/core/baseline';
+import { checkPattern } from '../src/core/check';
+import { emptyRow, type PatternInput } from '../src/core/model';
+import { createInitialState, evaluateState, moveRowState, pinBaselineState, setRowField, undoState } from '../src/ui/state';
+
+function pattern(): PatternInput {
+  return {
+    width: '8', marker: '6', direction: 'ltr', confirmTurning: true,
+    rows: [
+      { ...emptyRow(), text: 'inc 3sc inc 3sc', expected: '10' },
+      { ...emptyRow(), text: '2dec 6sc', expected: '8', mirror: true },
+      { ...emptyRow(), text: '6sc 2inc', expected: '10', mirror: true },
+    ],
+  };
+}
+
+describe('manual draft comparison', () => {
+  it('links a newly consumed marker to the unchanged decrease even when all counts agree', () => {
+    const draft = pattern();
+    const baseline = pinBaseline(draft)!;
+    draft.rows[0].text = 'sc inc 5sc inc';
+    const comparison = compareBaseline(baseline, draft, checkPattern(draft));
+    expect(comparison.status).toBe('compared');
+    if (comparison.status !== 'compared') return;
+
+    expect(baseline.pattern.rows[0].text).toBe('inc 3sc inc 3sc');
+    expect(comparison.rows.map(row => [row.number, row.edited, row.beforeCount, row.afterCount])).toEqual([
+      [1, true, 10, 10], [2, false, 8, 8], [3, false, 10, 10],
+    ]);
+    expect(comparison.rows[0].markerChanges).toEqual([{ row: 1, field: 'outputGap', before: 8, after: 7 }]);
+    expect(comparison.rows[2].checkChanges).toMatchObject([{ rule: 'mirror', before: 'pass', after: 'unavailable' }]);
+    expect(comparison.firstRegression).toMatchObject({ row: 2, kind: 'loss' });
+    expect(comparison.firstFinding).toMatchObject({ row: 2, index: 0, finding: { positions: [8, 7], operation: { instruction: 2 } } });
+  });
+
+  it('keeps existing findings out of the regression list even when the written token changes', () => {
+    const draft = pattern();
+    draft.rows[0].edge = true;
+    const baseline = pinBaseline(draft)!;
+    draft.rows[0].text = 'inc sc sc sc inc 3sc';
+    const comparison = compareBaseline(baseline, draft, checkPattern(draft));
+    expect(comparison).toMatchObject({ status: 'compared', firstRegression: undefined });
+    expect(comparison.status === 'compared' && comparison.rows.map(row => row.number)).toEqual([1]);
+  });
+
+  it('reports count changes and newly failed checks in the edited row', () => {
+    const draft = pattern();
+    draft.rows = [draft.rows[0]];
+    const baseline = pinBaseline(draft)!;
+    draft.rows[0].text = '8sc';
+    expect(compareBaseline(baseline, draft, checkPattern(draft))).toMatchObject({
+      status: 'compared',
+      rows: [{ number: 1, beforeCount: 10, afterCount: 8 }],
+      firstRegression: { row: 1, rule: 'count', beforeVerdict: 'pass', afterVerdict: 'fail' },
+    });
+  });
+
+  it('pauses for changed intent or row structure and never claims a stopped draft passes', () => {
+    const draft = pattern();
+    const baseline = pinBaseline(draft)!;
+    draft.rows[2].mirror = false;
+    expect(compareBaseline(baseline, draft, checkPattern(draft))).toMatchObject({ status: 'paused' });
+    draft.rows[2].mirror = true;
+    draft.rows[1].text = 'dc';
+    expect(compareBaseline(baseline, draft, checkPattern(draft))).toMatchObject({ status: 'stopped', finding: { row: 2 } });
+    expect(pinBaseline(draft)).toBeNull();
+    draft.rows.pop();
+    expect(compareBaseline(baseline, draft, checkPattern(draft))).toMatchObject({ status: 'paused' });
+  });
+
+  it('keeps the pinned baseline through undo and pauses an explicit reorder', () => {
+    const pinned = pinBaselineState(createInitialState('baseline-manual-edit'));
+    const revised = setRowField(pinned, 0, 'text', 'sc inc 5sc inc');
+    expect(evaluateState(revised).comparison).toMatchObject({ firstRegression: { row: 2, kind: 'loss' } });
+    const undone = undoState(revised);
+    expect(undone.baseline).toBe(pinned.baseline);
+    expect(evaluateState(undone).comparison).toMatchObject({ status: 'compared', rows: [] });
+    expect(evaluateState(moveRowState(undone, 1, 1)).comparison).toEqual({ status: 'paused', reason: 'structure' });
+  });
+});
