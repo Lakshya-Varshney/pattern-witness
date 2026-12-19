@@ -6,7 +6,8 @@ import { renderDiagramHtml } from './ui/diagram';
 import { renderEditorHtml } from './ui/editor';
 import { esc } from './ui/escape';
 import { buildLabPair } from './core/rule-lab';
-import { MAX_WITNESS_FILE_BYTES, buildFocusedWitnessCase, formatWitnessReport, isWitnessCaseEnvelope, parseWitnessCaseJson, serializeWitnessCase } from './core/witness-file';
+import { MAX_WITNESS_FILE_BYTES, buildFocusedWitnessCase, formatWitnessMarkdown, formatWitnessReport, isWitnessCaseEnvelope, parseWitnessCaseJson, serializeWitnessCase } from './core/witness-file';
+import type { OpAuditFilter } from './ui/op-audit';
 import { renderBaselineWitnessHtml, renderPrintCardsHtml } from './ui/print';
 import { renderRepairHtml, renderVerdictsHtml } from './ui/results';
 import { normalizeRuleLabState, renderRuleLabHtml } from './ui/rule-lab';
@@ -55,6 +56,10 @@ const JUDGE_STEPS = [
 ];
 
 let state = createInitialState();
+let balanceAuditOpen = false;
+let opAuditOpen = false;
+let opAuditRowIndex = 0;
+let opAuditFilter: OpAuditFilter = 'shaping';
 if (window.location.hash.startsWith('#pattern=')) {
   const decoded = decodePatternHash(window.location.hash);
   if (decoded && 'pattern' in decoded) {
@@ -224,7 +229,14 @@ function renderOutputsOnly(): void {
   if (baselineSlot) {
     baselineSlot.innerHTML = renderBaselineHtml(comparison, !report.stopped, state.selection, state.baselineNotice, state.pattern.rows.length);
   }
-  if (verdictSlot) verdictSlot.innerHTML = renderVerdictsHtml(state.pattern, report, state.selection, state.copyNotice);
+  if (verdictSlot) {
+    verdictSlot.innerHTML = renderVerdictsHtml(state.pattern, report, state.selection, state.copyNotice, {
+      balanceOpen: balanceAuditOpen,
+      opOpen: opAuditOpen,
+      opRowIndex: opAuditRowIndex,
+      opFilter: opAuditFilter,
+    });
+  }
   if (diagramSlot) {
     diagramSlot.innerHTML = renderDiagramHtml(
       state.pattern,
@@ -402,6 +414,16 @@ appEl.addEventListener('change', event => {
     state = { ...state, selectedMarkerId: target.value };
     renderOutputsOnly();
     appEl!.querySelector<HTMLSelectElement>('#marker-journey-select')?.focus({ preventScroll: true });
+  } else if (field === 'op-audit-row') {
+    opAuditRowIndex = Number(target.value);
+    opAuditOpen = true;
+    renderOutputsOnly();
+    appEl!.querySelector<HTMLSelectElement>('#op-audit-row')?.focus({ preventScroll: true });
+  } else if (field === 'op-audit-filter') {
+    opAuditFilter = target.value === 'all' ? 'all' : 'shaping';
+    opAuditOpen = true;
+    renderOutputsOnly();
+    appEl!.querySelector<HTMLSelectElement>('#op-audit-filter')?.focus({ preventScroll: true });
   } else if (field === 'replacement-row') {
     const rowSelect = appEl!.querySelector<HTMLSelectElement>('#replacement-row-select');
     const gapInput = appEl!.querySelector<HTMLInputElement>('#replacement-gap-input');
@@ -655,18 +677,26 @@ appEl.addEventListener('click', event => {
     state = { ...state, showWitnessModal: true, showPrintModal: false, showRuleLabModal: false, showJsonModal: false, jsonError: '' };
     renderOutputsOnly();
     appEl!.querySelector<HTMLButtonElement>('[data-action="close-witness"]')?.focus();
-  } else if (action === 'copy-witness-report') {
+  } else if (action === 'copy-witness-report' || action === 'copy-witness-md') {
     const { report, comparison } = evaluateState(state);
     if (!state.baseline || !comparison || comparison.status !== 'compared') return;
-    const text = formatWitnessReport(state.baseline.pattern, state.pattern, report, comparison);
+    const text = action === 'copy-witness-md'
+      ? formatWitnessMarkdown(state.baseline.pattern, state.pattern, report, comparison)
+      : formatWitnessReport(state.baseline.pattern, state.pattern, report, comparison);
     if (navigator.clipboard?.writeText) {
       navigator.clipboard.writeText(text).then(
-        () => { button.textContent = 'Copied summary'; },
+        () => { button.textContent = action === 'copy-witness-md' ? 'Copied Markdown' : 'Copied summary'; },
         () => { button.textContent = 'Copy blocked'; },
       );
     } else {
       button.textContent = 'Unavailable';
     }
+  } else if (action === 'normalize-row' && button.dataset.normalized) {
+    const idx = Number(button.dataset.index);
+    state = setRowField(state, idx, 'text', button.dataset.normalized);
+    opAuditOpen = true;
+    renderFull();
+    appEl!.querySelector<HTMLSelectElement>('#op-audit-row')?.focus({ preventScroll: true });
   } else if (action === 'download-witness-case') {
     if (!state.baseline || evaluateState(state).comparison?.status !== 'compared') return;
     const raw = serializeWitnessCase(state.baseline.pattern, state.pattern);
@@ -877,5 +907,11 @@ document.addEventListener('keydown', event => {
     }
   }
 });
+
+appEl.addEventListener('toggle', event => {
+  const details = event.target as HTMLDetailsElement;
+  if (details.hasAttribute('data-balance-audit')) balanceAuditOpen = details.open;
+  if (details.hasAttribute('data-op-audit')) opAuditOpen = details.open;
+}, true);
 
 renderFull();

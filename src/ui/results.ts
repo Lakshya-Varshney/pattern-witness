@@ -4,6 +4,7 @@ import type { RepairResult } from '../core/repair';
 import { renderBalanceAuditHtml } from './balance';
 import type { Selection } from './diagram';
 import { dirLabel, esc } from './escape';
+import { renderOpAuditHtml, type OpAuditFilter } from './op-audit';
 import { renderReplayVisualDiff } from './replay-diagram';
 
 const CHECK_LABELS: Record<CheckName, string> = {
@@ -48,6 +49,7 @@ export function renderVerdictsHtml(
   report: Report,
   selection: Selection | null,
   copyNotice = '',
+  auditOptions?: { balanceOpen: boolean; opOpen: boolean; opRowIndex: number; opFilter: OpAuditFilter },
 ): string {
   let stoppedHtml = '';
   if (report.stopped) {
@@ -152,7 +154,8 @@ export function renderVerdictsHtml(
       </div>
       ${stoppedHtml}
       <div class="verdict-summary-grid">${rowsHtml}</div>
-      ${renderBalanceAuditHtml(report.rows)}
+      ${renderBalanceAuditHtml(report.rows, auditOptions?.balanceOpen ?? false)}
+      ${renderOpAuditHtml(pattern, report.rows, auditOptions?.opRowIndex ?? 0, auditOptions?.opFilter ?? 'shaping', auditOptions?.opOpen ?? false)}
       <div class="scope-footnote">
         <strong>Claim scope:</strong> Verdicts apply strictly to the declared rule(s) on this entered excerpt with uncounted turning chains. Passing a rule does not certify the whole crochet pattern.
       </div>

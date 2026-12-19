@@ -237,3 +237,46 @@ export function formatWitnessReport(
   lines.push('Scope: Applies strictly to the entered excerpt, declared rules, and uncounted turning chains.');
   return lines.join('\n');
 }
+
+/**
+ * Formats a GitHub/Notion-ready Markdown errata table for a baseline comparison.
+ */
+export function formatWitnessMarkdown(
+  baseline: PatternInput,
+  draft: PatternInput,
+  draftReport: Report,
+  comparison: BaselineComparison,
+): string {
+  const cell = (value: string) => value.split(' ').map(formatToken).join(' ').replaceAll('|', '\\|');
+  if (comparison.status !== 'compared') {
+    return `**Pattern Witness Comparison (${comparison.status.toUpperCase()})** — no completed verdict table available.`;
+  }
+  const counts = draftReport.rows.map(r => r.trace.outputWidth).join(', ');
+  const header = [
+    '### Pattern Witness Errata Summary',
+    '',
+    `- Setup: ${cell(draft.width)} sts · marker: ${draft.marker.trim() ? cell(draft.marker.trim()) : 'none'} · first dir: ${draft.direction === 'ltr' ? 'L → R' : 'R → L'} · uncounted turning chains`,
+    `- Counts: ${comparison.allCountsMatch ? `all match (${counts})` : `changed (draft: ${counts})`}`,
+    `- First new consequence: ${comparison.firstRegression ? `Row ${comparison.firstRegression.row} (${comparison.firstRegression.rule}/${comparison.firstRegression.kind})` : 'none under declared rules'}`,
+    '',
+    '| Row | Dir | Status | Pinned | Draft | Out | Marker | Verdict / Review |',
+    '|---|---|---|---|---|---|---|---|',
+  ];
+  const rows = comparison.rows.map(row => {
+    const afterRow = draftReport.rows[row.number - 1];
+    const dir = afterRow?.trace.direction === 'rtl' ? 'R → L' : 'L → R';
+    const bText = cell(baseline.rows[row.number - 1]?.text ?? '');
+    const dText = cell(draft.rows[row.number - 1]?.text ?? '');
+    const marker = row.markerChanges.map(mc => (
+      `${mc.field === 'inputGap' ? 'in' : 'out'} ${mc.label ? cell(mc.label) : `${mc.before ?? 'none'} → ${mc.after ?? 'none'}`}`
+    )).join('; ') || 'unchanged';
+    const verdicts = row.checkChanges.map(cc => `${CHECK_LABELS[cc.rule]}: ${cc.before} → ${cc.after}`);
+    if (row.placementDiff) {
+      const rem = row.placementDiff.removed.map(it => `${it.stitch}@${it.positions.join('–')}`).join(', ') || 'none';
+      const add = row.placementDiff.added.map(it => `${it.stitch}@${it.positions.join('–')}`).join(', ') || 'none';
+      verdicts.push(`placement review: [${rem}] → [${add}]`);
+    }
+    return `| ${row.number} | ${dir} | ${row.edited ? 'edited' : 'unchanged'} | \`${bText}\` | \`${dText}\` | ${row.beforeCount} → ${row.afterCount} | ${marker} | ${verdicts.join('; ') || 'no change'} |`;
+  });
+  return [...header, ...rows, '', '_Scope: entered excerpt, declared rules, and uncounted turning chains only._'].join('\n');
+}

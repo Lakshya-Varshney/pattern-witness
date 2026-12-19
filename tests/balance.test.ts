@@ -57,6 +57,8 @@ describe('shaping count and marker balance audit', () => {
     expect(html).toContain('in 7 | 3 → marker lost');
     expect(html).toContain('no primary marker');
     expect(html).toContain('Unequal left/right counts do not fail mirror shaping.');
+    expect(html).toContain('Progression:');
+    expect(html).toContain('8 → 10 → 8 → 10');
   });
 
   it('reports even L|R counts for centered symmetric rows and handles inc3', () => {

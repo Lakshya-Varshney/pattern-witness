@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { EXAMPLES, clonePattern } from '../src/core/examples';
 import { MAX_PATTERN_JSON_CHARS, parsePatternJson } from '../src/core/io';
-import { WITNESS_CASE_FORMAT, buildFocusedWitnessCase, formatWitnessReport, isWitnessCaseEnvelope, parseWitnessCaseJson, serializeWitnessCase } from '../src/core/witness-file';
+import { WITNESS_CASE_FORMAT, buildFocusedWitnessCase, formatWitnessMarkdown, formatWitnessReport, isWitnessCaseEnvelope, parseWitnessCaseJson, serializeWitnessCase } from '../src/core/witness-file';
 import { renderBaselineHtml } from '../src/ui/baseline';
 import { createInitialState, evaluateState, openWitnessCaseState, pinBaselineState, setRowField } from '../src/ui/state';
 
@@ -151,5 +151,11 @@ describe('replayable witness case file', () => {
     expect(spoofText).not.toContain('\nFAKE: PASS');
     expect(spoofText).toContain('U+000A');
     expect(spoofText).toContain('U+202E');
+
+    const md = formatWitnessMarkdown(base, draft, ev.report, ev.comparison!);
+    expect(md).toContain('| Row | Dir | Status | Pinned | Draft | Out | Marker | Verdict / Review |');
+    expect(md).toContain('placement review: [inc@2, inc@7] → [inc@3, inc@6]');
+    expect(md).toContain('_Scope: entered excerpt');
+    expect(formatWitnessMarkdown(spoofed, spoofed, ev.report, ev.comparison!)).toContain('U+202E');
   });
 });
