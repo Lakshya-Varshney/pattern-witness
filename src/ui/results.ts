@@ -1,6 +1,7 @@
 import type { CheckName, Finding, PatternInput, Report, Side, Verdict } from '../core/model';
 import { formatToken } from '../core/parse';
 import type { RepairResult } from '../core/repair';
+import { renderBalanceAuditHtml } from './balance';
 import type { Selection } from './diagram';
 import { dirLabel, esc } from './escape';
 import { renderReplayVisualDiff } from './replay-diagram';
@@ -151,6 +152,7 @@ export function renderVerdictsHtml(
       </div>
       ${stoppedHtml}
       <div class="verdict-summary-grid">${rowsHtml}</div>
+      ${renderBalanceAuditHtml(report.rows)}
       <div class="scope-footnote">
         <strong>Claim scope:</strong> Verdicts apply strictly to the declared rule(s) on this entered excerpt with uncounted turning chains. Passing a rule does not certify the whole crochet pattern.
       </div>
