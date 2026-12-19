@@ -185,7 +185,11 @@ try {
   const freshErrors = [];
   freshPage.on('pageerror', error => freshErrors.push(error.message));
   freshPage.on('console', message => { if (message.type() === 'error') freshErrors.push(message.text()); });
-  await freshPage.route('**/*', route => externalOrigin(route.request().url()) ? route.abort() : route.continue());
+  const appOrigin = new URL(url).origin;
+  await freshPage.route('**/*', route => {
+    const req = new URL(route.request().url());
+    return ['http:', 'https:'].includes(req.protocol) && req.origin !== appOrigin ? route.abort() : route.continue();
+  });
   await freshPage.goto(url);
   const freshBaseline = freshPage.locator('#baseline-slot');
   await freshBaseline.locator('input[data-field="witness-file"]').setInputFiles(witnessPath);
