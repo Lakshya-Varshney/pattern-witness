@@ -5,8 +5,10 @@ import { renderBaselineHtml } from './ui/baseline';
 import { renderDiagramHtml } from './ui/diagram';
 import { renderEditorHtml } from './ui/editor';
 import { esc } from './ui/escape';
+import { buildLabPair } from './core/rule-lab';
 import { renderBaselineWitnessHtml, renderPrintCardsHtml } from './ui/print';
 import { renderRepairHtml, renderVerdictsHtml } from './ui/results';
+import { normalizeRuleLabState, renderRuleLabHtml } from './ui/rule-lab';
 import {
   addRowState,
   applyRepairState,
@@ -16,6 +18,7 @@ import {
   evaluateState,
   importPatternState,
   loadExampleState,
+  loadLabPairState,
   moveRowState,
   pinBaselineState,
   redoState,
@@ -149,6 +152,21 @@ function renderModals(
     return;
   }
 
+  if (state.showRuleLabModal) {
+    modalSlot.innerHTML = `
+      <div class="print-modal-backdrop" data-action="close-modal-backdrop">
+        <div class="print-modal print-modal-wide" role="dialog" aria-modal="true" aria-label="Rule Lab">
+          <div class="panel-header">
+            <h2 class="panel-title">Rule Lab</h2>
+            <button type="button" class="btn btn-small" data-action="close-rule-lab">Close</button>
+          </div>
+          ${renderRuleLabHtml(state.ruleLab)}
+        </div>
+      </div>
+    `;
+    return;
+  }
+
   if (state.showJsonModal) {
     const errHtml = state.jsonError ? `<div class="json-error" role="alert">${esc(state.jsonError)}</div>` : '';
     modalSlot.innerHTML = `
@@ -246,6 +264,7 @@ function renderFull(): void {
           <button type="button" class="btn btn-small" data-action="undo" ${state.past.length ? '' : 'disabled'} title="Undo last change">Undo</button>
           <button type="button" class="btn btn-small" data-action="redo" ${state.future.length ? '' : 'disabled'} title="Redo change">Redo</button>
           <button type="button" class="btn" data-action="new-swatch">New swatch</button>
+          <button type="button" class="btn" data-action="open-rule-lab">Rule Lab</button>
           <button type="button" class="btn" data-action="open-json">Import / export JSON</button>
           <button type="button" class="btn" data-action="open-print">Print sampler card</button>
           <button type="button" class="btn" data-action="reset-example">Reset example</button>
@@ -291,6 +310,10 @@ function closeActiveModal(): void {
     renderOutputsOnly();
     const trigger = appEl!.querySelector<HTMLButtonElement>('[data-action="open-witness"]:not(:disabled)');
     (trigger ?? appEl!.querySelector<HTMLElement>('#baseline-slot .panel-title'))?.focus();
+  } else if (state.showRuleLabModal) {
+    state = { ...state, showRuleLabModal: false };
+    renderOutputsOnly();
+    appEl!.querySelector<HTMLButtonElement>('[data-action="open-rule-lab"]')?.focus();
   } else if (state.showJsonModal) {
     state = { ...state, showJsonModal: false, jsonError: '' };
     renderOutputsOnly();
@@ -364,6 +387,23 @@ appEl.addEventListener('change', event => {
     renderOutputsOnly();
   } else if (field === 'lineage-row') {
     syncLineageOutputRange();
+  } else if (field === 'lab-width' || field === 'lab-gap' || field === 'lab-direction') {
+    const nextLab = normalizeRuleLabState({
+      ...state.ruleLab,
+      width: field === 'lab-width' ? Number(target.value) : state.ruleLab.width,
+      gap: field === 'lab-gap' ? Number(target.value) : state.ruleLab.gap,
+      direction: field === 'lab-direction' ? target.value as Direction : state.ruleLab.direction,
+    });
+    state = { ...state, ruleLab: nextLab };
+    const ev = evaluateState(state);
+    renderModals(ev.report, ev.repair, ev.comparison);
+    appEl!.querySelector<HTMLElement>(`[data-field="${field}"]`)?.focus({ preventScroll: true });
+  } else if (field === 'lab-prediction' && target.dataset.challengeId) {
+    const cid = target.dataset.challengeId;
+    state = { ...state, ruleLab: { ...state.ruleLab, predictions: { ...state.ruleLab.predictions, [cid]: target.value } } };
+    const ev = evaluateState(state);
+    renderModals(ev.report, ev.repair, ev.comparison);
+    appEl!.querySelector<HTMLInputElement>(`[data-field="lab-prediction"][data-challenge-id="${cid}"][value="${target.value}"]`)?.focus({ preventScroll: true });
   } else if (field === 'json-file') {
     const file = (target as HTMLInputElement).files?.[0];
     if (!file) return;
@@ -521,16 +561,54 @@ appEl.addEventListener('click', event => {
       renderOutputsOnly();
     }
   } else if (action === 'open-print') {
-    state = { ...state, showPrintModal: true, showWitnessModal: false, showJsonModal: false, jsonError: '' };
+    state = { ...state, showPrintModal: true, showWitnessModal: false, showRuleLabModal: false, showJsonModal: false, jsonError: '' };
     renderOutputsOnly();
     appEl!.querySelector<HTMLButtonElement>('[data-action="close-print"]')?.focus();
   } else if (action === 'open-witness') {
     if (evaluateState(state).comparison?.status !== 'compared') return;
-    state = { ...state, showWitnessModal: true, showPrintModal: false, showJsonModal: false, jsonError: '' };
+    state = { ...state, showWitnessModal: true, showPrintModal: false, showRuleLabModal: false, showJsonModal: false, jsonError: '' };
     renderOutputsOnly();
     appEl!.querySelector<HTMLButtonElement>('[data-action="close-witness"]')?.focus();
+  } else if (action === 'open-rule-lab') {
+    state = { ...state, showRuleLabModal: true, showPrintModal: false, showWitnessModal: false, showJsonModal: false, jsonError: '' };
+    renderOutputsOnly();
+    appEl!.querySelector<HTMLButtonElement>('[data-action="close-rule-lab"]')?.focus();
+  } else if (action === 'lab-select-pair') {
+    const a = Number(button.dataset.a);
+    const b = Number(button.dataset.b);
+    state = { ...state, ruleLab: normalizeRuleLabState({ ...state.ruleLab, selectedA: a, selectedB: b }) };
+    const ev = evaluateState(state);
+    renderModals(ev.report, ev.repair, ev.comparison);
+    appEl!.querySelector<HTMLButtonElement>(`[data-action="lab-select-pair"][data-a="${state.ruleLab.selectedA}"][data-b="${state.ruleLab.selectedB}"]`)?.focus({ preventScroll: true });
+  } else if (action === 'lab-load-editor') {
+    const lab = normalizeRuleLabState(state.ruleLab);
+    const pair = buildLabPair(lab.width, lab.gap, lab.direction, lab.selectedA, lab.selectedB);
+    state = loadLabPairState(state, pair.pattern);
+    renderFull();
+    appEl!.querySelector<HTMLInputElement>('[data-field="row-text"][data-index="0"]')?.focus({ preventScroll: true });
+  } else if (action === 'lab-reveal' && button.dataset.challengeId) {
+    const cid = button.dataset.challengeId;
+    state = { ...state, ruleLab: { ...state.ruleLab, revealed: { ...state.ruleLab.revealed, [cid]: true } } };
+    const ev = evaluateState(state);
+    renderModals(ev.report, ev.repair, ev.comparison);
+    appEl!.querySelector<HTMLButtonElement>(`[data-action="lab-reveal"][data-challenge-id="${cid}"]`)?.focus({ preventScroll: true });
+  } else if (action === 'lab-reset-challenge' && button.dataset.challengeId) {
+    const cid = button.dataset.challengeId;
+    const predictions = { ...state.ruleLab.predictions };
+    const revealed = { ...state.ruleLab.revealed };
+    delete predictions[cid];
+    delete revealed[cid];
+    state = { ...state, ruleLab: { ...state.ruleLab, predictions, revealed } };
+    const ev = evaluateState(state);
+    renderModals(ev.report, ev.repair, ev.comparison);
+    appEl!.querySelector<HTMLButtonElement>(`[data-action="lab-reset-challenge"][data-challenge-id="${cid}"]`)?.focus({ preventScroll: true });
+  } else if (action === 'lab-reset-all-challenges') {
+    state = { ...state, ruleLab: { ...state.ruleLab, predictions: {}, revealed: {} } };
+    const ev = evaluateState(state);
+    renderModals(ev.report, ev.repair, ev.comparison);
+    appEl!.querySelector<HTMLButtonElement>('[data-action="lab-reset-all-challenges"]')?.focus({ preventScroll: true });
   } else if (action === 'open-json') {
-    state = { ...state, showJsonModal: true, showPrintModal: false, showWitnessModal: false, jsonError: '' };
+    state = { ...state, showJsonModal: true, showPrintModal: false, showWitnessModal: false, showRuleLabModal: false, jsonError: '' };
     renderOutputsOnly();
     appEl!.querySelector<HTMLTextAreaElement>('#json-pattern-input')?.focus();
   } else if (action === 'import-json') {
@@ -586,7 +664,7 @@ appEl.addEventListener('click', event => {
     } else {
       button.textContent = 'URL updated';
     }
-  } else if (action === 'close-print' || action === 'close-witness' || action === 'close-json') {
+  } else if (action === 'close-print' || action === 'close-witness' || action === 'close-rule-lab' || action === 'close-json') {
     closeActiveModal();
   } else if (action === 'close-modal-backdrop' && event.target === button) {
     closeActiveModal();
@@ -603,7 +681,7 @@ appEl.addEventListener('click', event => {
 });
 
 document.addEventListener('keydown', event => {
-  const modalOpen = state.showPrintModal || state.showWitnessModal || state.showJsonModal;
+  const modalOpen = state.showPrintModal || state.showWitnessModal || state.showRuleLabModal || state.showJsonModal;
   if (!modalOpen && (event.ctrlKey || event.metaKey)) {
     const tag = (document.activeElement as HTMLElement | null)?.tagName;
     if (tag !== 'INPUT' && tag !== 'TEXTAREA' && tag !== 'SELECT') {

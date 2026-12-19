@@ -6,6 +6,7 @@ import { MAX_ROWS, emptyRow, type Direction, type PatternInput, type Report, typ
 import { suggestRepair, type RepairResult } from '../core/repair';
 import type { Selection } from './diagram';
 import type { LineageTarget } from './lineage';
+import { createInitialRuleLabState, type RuleLabState } from './rule-lab';
 
 const MAX_HISTORY = 50;
 
@@ -21,6 +22,7 @@ export interface AppState {
   selection: Selection | null;
   showPrintModal: boolean;
   showWitnessModal: boolean;
+  showRuleLabModal: boolean;
   showJsonModal: boolean;
   jsonError: string;
   copyNotice: string;
@@ -28,6 +30,7 @@ export interface AppState {
   baselineStructureChanged: boolean;
   lineageTarget: LineageTarget | null;
   lineageNotice: string;
+  ruleLab: RuleLabState;
 }
 
 export interface EvaluatedState {
@@ -61,6 +64,7 @@ export function createInitialState(exampleId = EXAMPLES[0].id): AppState {
     selection: null,
     showPrintModal: false,
     showWitnessModal: false,
+    showRuleLabModal: false,
     showJsonModal: false,
     jsonError: '',
     copyNotice: '',
@@ -68,6 +72,7 @@ export function createInitialState(exampleId = EXAMPLES[0].id): AppState {
     baselineStructureChanged: false,
     lineageTarget: null,
     lineageNotice: '',
+    ruleLab: createInitialRuleLabState(),
   };
 }
 
@@ -232,6 +237,7 @@ export function importPatternState(state: AppState, pattern: PatternInput): AppS
     baseline: null,
     baselineStructureChanged: false,
     showWitnessModal: false,
+    showRuleLabModal: false,
     lineageTarget: null,
     lineageNotice: '',
     activeRowIndex: 0,
@@ -242,6 +248,10 @@ export function importPatternState(state: AppState, pattern: PatternInput): AppS
     jsonError: '',
     copyNotice: '',
   };
+}
+
+export function loadLabPairState(state: AppState, pattern: PatternInput): AppState {
+  return importPatternState(state, pattern);
 }
 
 export function markCustomState(state: AppState): AppState {
