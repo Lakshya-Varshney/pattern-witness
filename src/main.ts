@@ -5,7 +5,7 @@ import { renderBaselineHtml } from './ui/baseline';
 import { renderDiagramHtml } from './ui/diagram';
 import { renderEditorHtml } from './ui/editor';
 import { esc } from './ui/escape';
-import { renderPrintCardsHtml } from './ui/print';
+import { renderBaselineWitnessHtml, renderPrintCardsHtml } from './ui/print';
 import { renderRepairHtml, renderVerdictsHtml } from './ui/results';
 import {
   addRowState,
@@ -102,7 +102,11 @@ function syncActiveRowAndPreset(): void {
   }
 }
 
-function renderModals(report: ReturnType<typeof evaluateState>['report'], repair: ReturnType<typeof evaluateState>['repair']): void {
+function renderModals(
+  report: ReturnType<typeof evaluateState>['report'],
+  repair: ReturnType<typeof evaluateState>['repair'],
+  comparison: ReturnType<typeof evaluateState>['comparison'],
+): void {
   const modalSlot = appEl!.querySelector<HTMLDivElement>('#modal-slot');
   if (!modalSlot) return;
 
@@ -118,6 +122,25 @@ function renderModals(report: ReturnType<typeof evaluateState>['report'], repair
             </div>
           </div>
           ${renderPrintCardsHtml(state.pattern, report, repair)}
+        </div>
+      </div>
+    `;
+    return;
+  }
+
+  if (state.showWitnessModal) {
+    const printable = comparison?.status === 'compared';
+    modalSlot.innerHTML = `
+      <div class="print-modal-backdrop" data-action="close-modal-backdrop">
+        <div class="print-modal print-modal-wide" role="dialog" aria-modal="true" aria-label="Printable comparison witness">
+          <div class="panel-header">
+            <h2 class="panel-title">Printable comparison witness</h2>
+            <div style="display:flex; gap:8px;">
+              <button type="button" class="btn btn-primary btn-small" data-action="trigger-print" ${printable ? '' : 'disabled'}>Print page</button>
+              <button type="button" class="btn btn-small" data-action="close-witness">Close</button>
+            </div>
+          </div>
+          ${renderBaselineWitnessHtml(state.baseline, state.pattern, report, comparison)}
         </div>
       </div>
     `;
@@ -177,10 +200,14 @@ function renderOutputsOnly(): void {
   if (verdictSlot) verdictSlot.innerHTML = renderVerdictsHtml(state.pattern, report, state.selection, state.copyNotice);
   if (diagramSlot) diagramSlot.innerHTML = renderDiagramHtml(state.pattern, report.rows, state.selection, repair);
   if (repairSlot) repairSlot.innerHTML = renderRepairHtml(report, effectiveRepairIndex, state.preserve, repair);
-  if (printSlot) printSlot.innerHTML = renderPrintCardsHtml(state.pattern, report, repair);
+  if (printSlot) {
+    printSlot.innerHTML = state.showWitnessModal
+      ? renderBaselineWitnessHtml(state.baseline, state.pattern, report, comparison)
+      : renderPrintCardsHtml(state.pattern, report, repair);
+  }
   syncActiveRowAndPreset();
   syncHistoryButtons();
-  renderModals(report, repair);
+  renderModals(report, repair, comparison);
 }
 
 function renderFull(): void {
@@ -247,6 +274,11 @@ function closeActiveModal(): void {
     state = { ...state, showPrintModal: false };
     renderOutputsOnly();
     appEl!.querySelector<HTMLButtonElement>('[data-action="open-print"]')?.focus();
+  } else if (state.showWitnessModal) {
+    state = { ...state, showWitnessModal: false };
+    renderOutputsOnly();
+    const trigger = appEl!.querySelector<HTMLButtonElement>('[data-action="open-witness"]:not(:disabled)');
+    (trigger ?? appEl!.querySelector<HTMLElement>('#baseline-slot .panel-title'))?.focus();
   } else if (state.showJsonModal) {
     state = { ...state, showJsonModal: false, jsonError: '' };
     renderOutputsOnly();
@@ -323,16 +355,16 @@ appEl.addEventListener('change', event => {
     if (!file) return;
     if (file.size > 262_144) {
       state = { ...state, jsonError: 'Selected file exceeds the 256 KB import limit.' };
-      const { report, repair } = evaluateState(state);
-      renderModals(report, repair);
+      const { report, repair, comparison } = evaluateState(state);
+      renderModals(report, repair, comparison);
       return;
     }
     file.text().then(text => {
       const parsed = parsePatternJson(text);
       if ('error' in parsed) {
         state = { ...state, jsonError: parsed.error };
-        const { report, repair } = evaluateState(state);
-        renderModals(report, repair);
+        const { report, repair, comparison } = evaluateState(state);
+        renderModals(report, repair, comparison);
         const area = appEl!.querySelector<HTMLTextAreaElement>('#json-pattern-input');
         if (area) area.value = text;
         return;
@@ -341,8 +373,8 @@ appEl.addEventListener('change', event => {
       renderFull();
     }).catch(() => {
       state = { ...state, jsonError: 'Could not read the selected file.' };
-      const { report, repair } = evaluateState(state);
-      renderModals(report, repair);
+      const { report, repair, comparison } = evaluateState(state);
+      renderModals(report, repair, comparison);
     });
   }
 });
@@ -429,11 +461,16 @@ appEl.addEventListener('click', event => {
       renderOutputsOnly();
     }
   } else if (action === 'open-print') {
-    state = { ...state, showPrintModal: true, showJsonModal: false, jsonError: '' };
+    state = { ...state, showPrintModal: true, showWitnessModal: false, showJsonModal: false, jsonError: '' };
     renderOutputsOnly();
     appEl!.querySelector<HTMLButtonElement>('[data-action="close-print"]')?.focus();
+  } else if (action === 'open-witness') {
+    if (evaluateState(state).comparison?.status !== 'compared') return;
+    state = { ...state, showWitnessModal: true, showPrintModal: false, showJsonModal: false, jsonError: '' };
+    renderOutputsOnly();
+    appEl!.querySelector<HTMLButtonElement>('[data-action="close-witness"]')?.focus();
   } else if (action === 'open-json') {
-    state = { ...state, showJsonModal: true, showPrintModal: false, jsonError: '' };
+    state = { ...state, showJsonModal: true, showPrintModal: false, showWitnessModal: false, jsonError: '' };
     renderOutputsOnly();
     appEl!.querySelector<HTMLTextAreaElement>('#json-pattern-input')?.focus();
   } else if (action === 'import-json') {
@@ -441,8 +478,8 @@ appEl.addEventListener('click', event => {
     const parsed = parsePatternJson(raw);
     if ('error' in parsed) {
       state = { ...state, jsonError: parsed.error };
-      const { report, repair } = evaluateState(state);
-      renderModals(report, repair);
+      const { report, repair, comparison } = evaluateState(state);
+      renderModals(report, repair, comparison);
       const area = appEl!.querySelector<HTMLTextAreaElement>('#json-pattern-input');
       if (area) area.value = raw;
       return;
@@ -489,11 +526,12 @@ appEl.addEventListener('click', event => {
     } else {
       button.textContent = 'URL updated';
     }
-  } else if (action === 'close-print' || action === 'close-json') {
+  } else if (action === 'close-print' || action === 'close-witness' || action === 'close-json') {
     closeActiveModal();
   } else if (action === 'close-modal-backdrop' && event.target === button) {
     closeActiveModal();
   } else if (action === 'trigger-print') {
+    if (state.showWitnessModal && evaluateState(state).comparison?.status !== 'compared') return;
     window.print();
   } else if (action === 'reset-example') {
     state = resetExampleState(state);
@@ -505,7 +543,8 @@ appEl.addEventListener('click', event => {
 });
 
 document.addEventListener('keydown', event => {
-  if (!state.showPrintModal && !state.showJsonModal && (event.ctrlKey || event.metaKey)) {
+  const modalOpen = state.showPrintModal || state.showWitnessModal || state.showJsonModal;
+  if (!modalOpen && (event.ctrlKey || event.metaKey)) {
     const tag = (document.activeElement as HTMLElement | null)?.tagName;
     if (tag !== 'INPUT' && tag !== 'TEXTAREA' && tag !== 'SELECT') {
       const key = event.key.toLowerCase();
@@ -529,7 +568,7 @@ document.addEventListener('keydown', event => {
       }
     }
   }
-  if (!state.showPrintModal && !state.showJsonModal) return;
+  if (!modalOpen) return;
   if (event.key === 'Escape') {
     closeActiveModal();
     return;

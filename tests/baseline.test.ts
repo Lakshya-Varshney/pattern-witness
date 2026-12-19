@@ -2,7 +2,9 @@ import { describe, expect, it } from 'vitest';
 import { compareBaseline, pinBaseline } from '../src/core/baseline';
 import { checkPattern } from '../src/core/check';
 import { emptyRow, type PatternInput } from '../src/core/model';
-import { createInitialState, evaluateState, moveRowState, pinBaselineState, setRowField, undoState } from '../src/ui/state';
+import { renderBaselineHtml } from '../src/ui/baseline';
+import { renderBaselineWitnessHtml } from '../src/ui/print';
+import { clearBaselineState, createInitialState, evaluateState, moveRowState, pinBaselineState, setRowField, undoState } from '../src/ui/state';
 
 function pattern(): PatternInput {
   return {
@@ -77,5 +79,69 @@ describe('manual draft comparison', () => {
     expect(undone.baseline).toBe(pinned.baseline);
     expect(evaluateState(undone).comparison).toMatchObject({ status: 'compared', rows: [] });
     expect(evaluateState(moveRowState(undone, 1, 1)).comparison).toEqual({ status: 'paused', reason: 'structure' });
+  });
+
+  it('renders a grayscale printable witness for the manual edit acceptance case', () => {
+    const pinned = pinBaselineState(createInitialState('baseline-manual-edit'));
+    const revised = setRowField(pinned, 0, 'text', 'sc inc 5sc inc');
+    const ev = evaluateState(revised);
+    expect(ev.comparison?.status).toBe('compared');
+
+    const panelHtml = renderBaselineHtml(ev.comparison, !ev.report.stopped, revised.selection);
+    expect(panelHtml).toContain('data-action="open-witness"');
+    expect(panelHtml).toContain('Print witness');
+
+    const witnessHtml = renderBaselineWitnessHtml(revised.baseline, revised.pattern, ev.report, ev.comparison);
+    expect(witnessHtml).toContain('Baseline comparison witness');
+    expect(witnessHtml).toContain('inc 3sc inc 3sc');
+    expect(witnessHtml).toContain('sc inc 5sc inc');
+    expect(witnessHtml).toContain('2dec 6sc');
+    expect(witnessHtml).toContain('6sc 2inc');
+    expect(witnessHtml).toContain('count 10');
+    expect(witnessHtml).toContain('count 8');
+    expect(witnessHtml).toContain('mirror shaping');
+    expect(witnessHtml).toContain('All output counts match the baseline (10, 8, 10).');
+    expect(witnessHtml).toContain('gap 8 → gap 7');
+    expect(witnessHtml).toContain('Marker consumed');
+    expect(witnessHtml).toContain('Written instruction #2 (2dec, #2 of 2)');
+    expect(witnessHtml).toContain('Physical stitches 7–8');
+    expect(witnessHtml).toContain('mirror shaping: pass → <strong>unavailable</strong>');
+    expect(witnessHtml).toContain('LOST 7');
+    expect(witnessHtml).toContain('Turning chains are uncounted');
+    expect(witnessHtml).toContain('Claim scope:');
+    expect(witnessHtml).toContain('does not certify the whole crochet pattern');
+
+    const cleared = clearBaselineState({ ...revised, showWitnessModal: true });
+    expect(cleared.showWitnessModal).toBe(false);
+    expect(cleared.baseline).toBeNull();
+  });
+
+  it('never renders a completed verdict or witness button when unpinned, paused, or stopped', () => {
+    const pinned = pinBaselineState(createInitialState('baseline-manual-edit'));
+
+    const unpinnedHtml = renderBaselineHtml(null, true, null);
+    expect(unpinnedHtml).not.toContain('data-action="open-witness"');
+    expect(renderBaselineWitnessHtml(null, pinned.pattern, evaluateState(pinned).report, null))
+      .toContain('Comparison witness unavailable');
+
+    const pausedState = setRowField(pinned, 1, 'mirror', false);
+    const pausedEval = evaluateState(pausedState);
+    expect(pausedEval.comparison?.status).toBe('paused');
+    expect(renderBaselineHtml(pausedEval.comparison, true, null)).not.toContain('data-action="open-witness"');
+    const pausedWitness = renderBaselineWitnessHtml(pausedState.baseline, pausedState.pattern, pausedEval.report, pausedEval.comparison);
+    expect(pausedWitness).toContain('Comparison paused.');
+    expect(pausedWitness).toContain('No completed comparison verdict can be printed.');
+    expect(pausedWitness).not.toContain('All output counts match');
+
+    const stoppedState = setRowField(pinned, 0, 'text', '\u202Edc');
+    const stoppedEval = evaluateState(stoppedState);
+    expect(stoppedEval.comparison?.status).toBe('stopped');
+    expect(renderBaselineHtml(stoppedEval.comparison, false, null)).not.toContain('data-action="open-witness"');
+    const stoppedWitness = renderBaselineWitnessHtml(stoppedState.baseline, stoppedState.pattern, stoppedEval.report, stoppedEval.comparison);
+    expect(stoppedWitness).toContain('Draft trace stopped at Row 1.');
+    expect(stoppedWitness).toContain('U+202E');
+    expect(stoppedWitness).not.toContain('\u202E');
+    expect(stoppedWitness).toContain('No completed comparison verdict can be printed.');
+    expect(stoppedWitness).not.toContain('All output counts match');
   });
 });

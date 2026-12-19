@@ -1,6 +1,8 @@
-import type { CheckedRow, PatternInput, Report, Stitch } from '../core/model';
+import type { BaselineComparison, BaselineSnapshot } from '../core/baseline';
+import type { CheckedRow, PatternInput, Report, RowInput, Stitch } from '../core/model';
 import { formatToken } from '../core/parse';
 import type { RepairResult } from '../core/repair';
+import { CHECK_LABELS } from '../core/repair-diff';
 import { dirWords, esc } from './escape';
 
 const PLAIN_US: Record<Stitch, string> = {
@@ -145,4 +147,159 @@ export function renderPrintCardsHtml(
   }
 
   return `<div class="sampler-grid">${cards.join('')}</div>`;
+}
+
+function describeDeclaredRules(row: RowInput): string {
+  const rules: string[] = [];
+  rules.push(row.expected.trim() ? `count ${row.expected.trim()}` : 'count unchecked');
+  if (row.mirror) rules.push('mirror shaping');
+  if (row.edge) rules.push('exact-edge widening');
+  if (row.edgeDec) rules.push('exact-edge narrowing');
+  if (row.singleEdge === 'left' || row.singleEdge === 'right') {
+    rules.push(`single-edge widening (${row.singleEdge})`);
+  }
+  return rules.join(', ');
+}
+
+function formatGaps(gaps: number[]): string {
+  return gaps.length ? `gap ${gaps.join(', ')}` : 'none';
+}
+
+function formatFindingPositions(positions?: number[]): string {
+  if (!positions?.length) return '';
+  const sorted = [...positions].sort((a, b) => a - b);
+  return `Physical ${sorted.length === 1 ? 'stitch' : 'stitches'} ${sorted.join('–')}`;
+}
+
+export function renderBaselineWitnessHtml(
+  baseline: BaselineSnapshot | null,
+  draft: PatternInput,
+  draftReport: Report,
+  comparison: BaselineComparison | null,
+): string {
+  if (!baseline || !comparison) {
+    return `<section class="sampler-card witness-card"><h3>Comparison witness unavailable</h3><p>Pin a traceable baseline before printing a comparison witness.</p></section>`;
+  }
+  if (comparison.status === 'paused') {
+    const why = comparison.reason === 'structure'
+      ? 'The row structure changed.'
+      : 'The foundation, row settings, or declared rules changed.';
+    return `<section class="sampler-card witness-card"><h3>Comparison witness unavailable</h3><p><strong>Comparison paused.</strong> ${why} No completed comparison verdict can be printed.</p></section>`;
+  }
+  if (comparison.status === 'stopped') {
+    const { finding } = comparison;
+    const loc = finding.row > 0 ? `Row ${finding.row}` : 'Foundation setup';
+    const token = finding.source ? ` (token <code>${esc(formatToken(finding.source.token))}</code>)` : '';
+    return `<section class="sampler-card witness-card"><h3>Comparison witness unavailable</h3><p><strong>Draft trace stopped at ${loc}.</strong> ${esc(finding.message)}${token} No completed comparison verdict can be printed.</p></section>`;
+  }
+
+  const markerText = draft.marker.trim() ? `after stitch ${esc(draft.marker.trim())}` : 'none';
+  const countList = draftReport.rows.map(row => row.trace.outputWidth).join(', ');
+  const countLine = comparison.allCountsMatch
+    ? `All output counts match the baseline (${countList}).`
+    : 'Output counts changed from the baseline.';
+  const first = comparison.firstRegression;
+  const firstFinding = comparison.firstFinding?.finding;
+
+  let consequenceHtml = `<div class="witness-consequence"><strong>First new consequence:</strong> None. No new failures, unavailable checks, trace stops, or marker losses were introduced under the declared rules.</div>`;
+  if (first) {
+    const kindLabels = {
+      stopped: 'Tracing stopped',
+      loss: 'Marker consumed',
+      fail: 'Declared check failed',
+      unavailable: 'Declared check unavailable',
+    } as const;
+    const ruleLabel = first.rule in CHECK_LABELS
+      ? CHECK_LABELS[first.rule as keyof typeof CHECK_LABELS]
+      : first.rule;
+    const op = firstFinding?.operation;
+    const opText = op
+      ? `Written instruction #${op.instruction} (${formatToken(op.source.token)}${op.repeatCount > 1 ? `, #${op.repeatIndex} of ${op.repeatCount}` : ''})`
+      : firstFinding?.source
+        ? `Token ${formatToken(firstFinding.source.token)}`
+        : '';
+    const posText = formatFindingPositions(firstFinding?.positions ?? first.positions);
+    const meta = [opText, posText].filter(Boolean).join(' · ');
+    consequenceHtml = `
+      <div class="witness-consequence">
+        <p><strong>First new consequence — Row ${first.row} · ${esc(kindLabels[first.kind])} (${esc(ruleLabel)})</strong></p>
+        <p>${esc(firstFinding?.message ?? first.message)}</p>
+        ${meta ? `<p><strong>Location:</strong> ${esc(meta)}</p>` : ''}
+      </div>
+    `;
+  }
+
+  const rowChangesByNum = new Map(comparison.rows.map(row => [row.number, row]));
+  const tableRows = draftReport.rows.map((afterRow, index) => {
+    const beforeRow = baseline.report.rows[index];
+    const baseInput = baseline.pattern.rows[index];
+    const draftInput = draft.rows[index];
+    const changed = rowChangesByNum.get(afterRow.number);
+    const edited = baseInput.text !== draftInput.text;
+    const replaceNote = draftInput.replacement.trim()
+      ? `<div class="witness-meta">Replacement marker: after stitch ${esc(draftInput.replacement.trim())}</div>`
+      : '';
+    const beforeIn = formatGaps(beforeRow.trace.inputGaps);
+    const afterIn = formatGaps(afterRow.trace.inputGaps);
+    const beforeOut = formatGaps(beforeRow.trace.outputGaps);
+    const afterOut = formatGaps(afterRow.trace.outputGaps);
+    const lostNote = afterRow.trace.lostGaps.length
+      ? ` <span class="witness-tag">LOST ${afterRow.trace.lostGaps.map(l => l.gap).join(', ')}</span>`
+      : '';
+    const verdictItems = changed?.checkChanges.map(cc => (
+      `<div>${esc(CHECK_LABELS[cc.rule])}: ${esc(cc.before)} → <strong>${esc(cc.after)}</strong></div>`
+    )).join('') || '<div>No verdict change</div>';
+    const countCell = beforeRow.trace.outputWidth === afterRow.trace.outputWidth
+      ? `${beforeRow.trace.outputWidth} → ${afterRow.trace.outputWidth} (same)`
+      : `<strong>${beforeRow.trace.outputWidth} → ${afterRow.trace.outputWidth}</strong>`;
+    const inMarker = beforeIn === afterIn ? `In: ${afterIn}` : `In: <strong>${beforeIn} → ${afterIn}</strong>`;
+    const outMarker = beforeOut === afterOut ? `Out: ${afterOut}` : `Out: <strong>${beforeOut} → ${afterOut}</strong>`;
+
+    return `
+      <tr class="${edited ? 'witness-row-edited' : ''}">
+        <td>
+          <strong>Row ${afterRow.number}</strong>
+          <div class="witness-meta">${dirWords(afterRow.trace.direction)}</div>
+          <span class="witness-tag">${edited ? 'EDITED' : 'UNCHANGED'}</span>
+        </td>
+        <td>
+          <div><span class="witness-meta">Pinned:</span> <code>${esc(baseInput.text)}</code></div>
+          <div><span class="witness-meta">Edited:</span> <code>${esc(draftInput.text)}</code></div>
+          <div class="witness-meta">Rules: ${esc(describeDeclaredRules(draftInput))}</div>
+          ${replaceNote}
+        </td>
+        <td>${countCell}</td>
+        <td><div>${inMarker}</div><div>${outMarker}${lostNote}</div></td>
+        <td>${verdictItems}</td>
+      </tr>
+    `;
+  }).join('');
+
+  return `
+    <section class="sampler-card witness-card">
+      <header class="witness-head">
+        <h3>Baseline comparison witness</h3>
+        <p class="witness-verdict"><strong>${esc(countLine)}</strong> ${first ? `First new consequence in row ${first.row}.` : 'No new consequences.'}</p>
+        <p>Foundation: ${esc(draft.width)} stitches · Starting marker: ${markerText} · First direction: ${dirWords(draft.direction)}</p>
+        <p class="witness-meta">Turning chains are uncounted in this notation. Physical positions count from the left edge; written order alternates each row.</p>
+        <p class="witness-meta">US terms: sc = ${PLAIN_US.sc}; inc = ${PLAIN_US.inc}; inc3 = ${PLAIN_US.inc3}; dec = ${PLAIN_US.dec}.</p>
+      </header>
+      ${consequenceHtml}
+      <div class="witness-table-wrap">
+        <table class="witness-table">
+          <thead>
+            <tr>
+              <th>Row</th>
+              <th>Pinned &amp; edited instructions</th>
+              <th>Count out</th>
+              <th>Marker trace</th>
+              <th>Rule verdict change</th>
+            </tr>
+          </thead>
+          <tbody>${tableRows}</tbody>
+        </table>
+      </div>
+      <p class="witness-scope"><strong>Claim scope:</strong> This witness applies strictly to the entered excerpt, its declared rules, and uncounted turning chains. Passing a declared rule does not certify the whole crochet pattern.</p>
+    </section>
+  `;
 }

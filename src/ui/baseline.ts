@@ -51,6 +51,9 @@ export function renderBaselineHtml(
     <div class="panel-header">
       <h2 class="panel-title" tabindex="-1">Compare with baseline</h2>
       <div class="baseline-actions">
+        ${comparison?.status === 'compared'
+          ? '<button class="btn btn-small" type="button" data-action="open-witness">Print witness</button>'
+          : ''}
         ${!comparison || comparison.status === 'paused'
           ? `<button class="btn btn-small" type="button" data-action="pin-baseline" ${canPin ? '' : 'disabled'}>${comparison ? 'Pin current draft' : 'Pin baseline'}</button>`
           : ''}

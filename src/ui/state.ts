@@ -18,6 +18,7 @@ export interface AppState {
   preserve: Side;
   selection: Selection | null;
   showPrintModal: boolean;
+  showWitnessModal: boolean;
   showJsonModal: boolean;
   jsonError: string;
   copyNotice: string;
@@ -54,6 +55,7 @@ export function createInitialState(exampleId = EXAMPLES[0].id): AppState {
     preserve: 'left',
     selection: null,
     showPrintModal: false,
+    showWitnessModal: false,
     showJsonModal: false,
     jsonError: '',
     copyNotice: '',
@@ -94,7 +96,7 @@ export function pinBaselineState(state: AppState): AppState {
 }
 
 export function clearBaselineState(state: AppState): AppState {
-  return { ...state, baseline: null, baselineStructureChanged: false };
+  return { ...state, baseline: null, baselineStructureChanged: false, showWitnessModal: false };
 }
 
 export function undoState(state: AppState): AppState {
@@ -145,6 +147,7 @@ export function loadExampleState(state: AppState, id: string): AppState {
     pattern,
     baseline: null,
     baselineStructureChanged: false,
+    showWitnessModal: false,
     activeRowIndex: 0,
     repairRowIndex: autoPickRepairRow(pattern),
     preserve: 'left',
@@ -164,6 +167,7 @@ export function startNewSwatchState(state: AppState): AppState {
     exampleId: '',
     baseline: null,
     baselineStructureChanged: false,
+    showWitnessModal: false,
     pattern: {
       width: '6',
       marker: '3',
@@ -188,6 +192,7 @@ export function importPatternState(state: AppState, pattern: PatternInput): AppS
     pattern: cloned,
     baseline: null,
     baselineStructureChanged: false,
+    showWitnessModal: false,
     activeRowIndex: 0,
     repairRowIndex: autoPickRepairRow(cloned),
     preserve: 'left',
