@@ -270,15 +270,26 @@ try {
   assert.equal(await draftChip.evaluate(el => el === document.activeElement), true);
   assert.equal(await baseline.locator('[data-action="download-focused-witness"]').count(), 0);
   assert.equal(await baseline.getByRole('button', { name: 'Copy errata summary' }).count(), 1);
+  assert.equal(await baseline.getByRole('button', { name: 'Copy Markdown errata' }).count(), 1);
   await baseline.getByRole('button', { name: 'Print witness' }).click();
   const silentPrintDialog = page.getByRole('dialog', { name: 'Printable comparison witness' });
   await silentPrintDialog.waitFor();
   assert.match(await silentPrintDialog.innerText(), /Placement review:[\s\S]*inc@2, inc@7[\s\S]*inc@3, inc@6/);
   await page.keyboard.press('Escape');
+  // Verify detailed operation trace and repeat normalizer (undoable, zero physical change).
+  await rowText.fill('sc inc sc sc sc sc inc sc');
+  const opAudit = page.locator('[data-op-audit]');
+  await opAudit.locator('summary').click();
+  assert.match(await opAudit.innerText(), /7 \(match\)/);
+  await opAudit.getByRole('button', { name: 'Normalize repeats' }).click();
+  assert.equal(await rowText.inputValue(), 'sc inc 4sc inc sc');
+  await page.getByRole('button', { name: 'Undo', exact: true }).click();
+  assert.equal(await rowText.inputValue(), 'sc inc sc sc sc sc inc sc');
+  await rowText.fill('2sc inc 2sc inc 2sc');
   await page.setViewportSize({ width: 390, height: 844 });
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
   await page.setViewportSize({ width: 1440, height: 1000 });
-  console.log('PASS: baseline flags silent shaping move (2,7 -> 3,6), links draft coordinates, matches Print witness, and skips focused export when no regression');
+  console.log('PASS: baseline flags silent shaping move (2,7 -> 3,6), matches Print witness, normalizes repeats, and skips focused export when no regression');
 
   // Priority 2: read-only marker replacement preview on row 3 (gap 6 fail, gap 7 pass, cancel, apply, undo).
   await demo('baseline-manual-edit');
@@ -288,6 +299,7 @@ try {
   assert.match(await balanceAudit.innerText(), /Shaping & count audit \(3 rows · net \+2 sts\)/);
   assert.match(await balanceAudit.innerText(), /in 6 \| 2 → out 7 \| 3 \(diff 4\)/);
   assert.match(await balanceAudit.innerText(), /in 7 \| 3 → marker lost/);
+  assert.match(await balanceAudit.locator('[data-cadence-summary]').innerText(), /8 → 10 → 8 → 10/);
   assert.equal(await page.locator('#replacement-row-select').inputValue(), '3');
   const gapInput = page.locator('#replacement-gap-input');
   await gapInput.fill('0');
