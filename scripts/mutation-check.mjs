@@ -86,8 +86,8 @@ const mutations = [
   {
     name: 'Drop shared-ancestor classification in stitch lineage',
     file: 'src/core/lineage.ts',
-    target: ": tracedOutputs.length > 1\n          ? 'shared'",
-    replacement: ": false\n          ? 'shared'",
+    target: 'tracedOutputs.length > 1',
+    replacement: 'false',
   },
   {
     name: 'Skip witness file version check',
