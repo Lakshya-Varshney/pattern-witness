@@ -2,6 +2,7 @@ import { compareBaseline, pinBaseline, type BaselineComparison, type BaselineSna
 import { checkPattern } from '../core/check';
 import { EXAMPLES, clonePattern } from '../core/examples';
 import { isValidLineageTarget, traceStitchBack, type StitchLineage } from '../core/lineage';
+import { traceMarkerJourneys, type MarkerPlacementJourney } from '../core/marker-journey';
 import { MAX_ROWS, emptyRow, type Direction, type PatternInput, type Report, type Setup, type Side, type SingleEdge } from '../core/model';
 import { suggestRepair, type RepairResult } from '../core/repair';
 import type { Selection } from './diagram';
@@ -31,6 +32,7 @@ export interface AppState {
   baselineNotice: string;
   lineageTarget: LineageTarget | null;
   lineageNotice: string;
+  selectedMarkerId: string | null;
   ruleLab: RuleLabState;
 }
 
@@ -40,6 +42,7 @@ export interface EvaluatedState {
   effectiveRepairIndex: number;
   comparison: BaselineComparison | null;
   lineage: StitchLineage | null;
+  journeys: MarkerPlacementJourney[];
 }
 
 function pushHistory(state: AppState): Pick<AppState, 'past' | 'future'> {
@@ -74,6 +77,7 @@ export function createInitialState(exampleId = EXAMPLES[0].id): AppState {
     baselineNotice: '',
     lineageTarget: null,
     lineageNotice: '',
+    selectedMarkerId: null,
     ruleLab: createInitialRuleLabState(),
   };
 }
@@ -104,7 +108,8 @@ export function evaluateState(state: AppState): EvaluatedState {
   const lineage = state.lineageTarget
     ? traceStitchBack(report.rows, state.lineageTarget.row, state.lineageTarget.output)
     : null;
-  return { report, repair, effectiveRepairIndex, comparison, lineage };
+  const journeys = traceMarkerJourneys(state.pattern, report);
+  return { report, repair, effectiveRepairIndex, comparison, lineage, journeys };
 }
 
 function pruneInvalidLineage(state: AppState): AppState {

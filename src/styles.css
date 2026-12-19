@@ -1704,3 +1704,32 @@ input.mono {
   outline: 2px solid var(--selected);
   outline-offset: 2px;
 }
+
+.journey-list {
+  list-style: none;
+  margin: 8px 0 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.journey-step {
+  background: #fff;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  padding: 7px 9px;
+}
+
+.journey-step-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 8px;
+  font-size: 12px;
+  margin-bottom: 4px;
+}
+
+.journey-step-head:last-child {
+  margin-bottom: 0;
+}

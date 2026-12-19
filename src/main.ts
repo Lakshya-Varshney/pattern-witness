@@ -211,7 +211,7 @@ function syncHistoryButtons(): void {
 }
 
 function renderOutputsOnly(): void {
-  const { report, repair, effectiveRepairIndex, comparison, lineage } = evaluateState(state);
+  const { report, repair, effectiveRepairIndex, comparison, lineage, journeys } = evaluateState(state);
   const baselineSlot = appEl!.querySelector<HTMLDivElement>('#baseline-slot');
   const verdictSlot = appEl!.querySelector<HTMLDivElement>('#verdicts-slot');
   const diagramSlot = appEl!.querySelector<HTMLDivElement>('#diagram-slot');
@@ -229,6 +229,8 @@ function renderOutputsOnly(): void {
       state.lineageTarget,
       lineage,
       state.lineageNotice,
+      journeys,
+      state.selectedMarkerId,
     );
   }
   if (repairSlot) repairSlot.innerHTML = renderRepairHtml(report, effectiveRepairIndex, state.preserve, repair);
@@ -389,6 +391,10 @@ appEl.addEventListener('change', event => {
     renderOutputsOnly();
   } else if (field === 'lineage-row') {
     syncLineageOutputRange();
+  } else if (field === 'marker-journey') {
+    state = { ...state, selectedMarkerId: target.value };
+    renderOutputsOnly();
+    appEl!.querySelector<HTMLSelectElement>('#marker-journey-select')?.focus({ preventScroll: true });
   } else if (field === 'lab-width' || field === 'lab-gap' || field === 'lab-direction') {
     const nextLab = normalizeRuleLabState({
       ...state.ruleLab,
