@@ -28,6 +28,7 @@ export interface AppState {
   copyNotice: string;
   baseline: BaselineSnapshot | null;
   baselineStructureChanged: boolean;
+  baselineNotice: string;
   lineageTarget: LineageTarget | null;
   lineageNotice: string;
   ruleLab: RuleLabState;
@@ -70,6 +71,7 @@ export function createInitialState(exampleId = EXAMPLES[0].id): AppState {
     copyNotice: '',
     baseline: null,
     baselineStructureChanged: false,
+    baselineNotice: '',
     lineageTarget: null,
     lineageNotice: '',
     ruleLab: createInitialRuleLabState(),
@@ -132,11 +134,35 @@ export function clearLineageState(state: AppState): AppState {
 
 export function pinBaselineState(state: AppState): AppState {
   const baseline = pinBaseline(state.pattern);
-  return baseline ? { ...state, baseline, baselineStructureChanged: false } : state;
+  return baseline ? { ...state, baseline, baselineStructureChanged: false, baselineNotice: '' } : state;
 }
 
 export function clearBaselineState(state: AppState): AppState {
-  return { ...state, baseline: null, baselineStructureChanged: false, showWitnessModal: false };
+  return { ...state, baseline: null, baselineStructureChanged: false, baselineNotice: '', showWitnessModal: false };
+}
+
+export function openWitnessCaseState(state: AppState, baseline: BaselineSnapshot, draft: PatternInput): AppState {
+  const cloned = clonePattern(draft);
+  return {
+    ...state,
+    ...pushHistory(state),
+    exampleId: '',
+    pattern: cloned,
+    baseline,
+    baselineStructureChanged: false,
+    baselineNotice: '',
+    showWitnessModal: false,
+    showRuleLabModal: false,
+    showJsonModal: false,
+    jsonError: '',
+    lineageTarget: null,
+    lineageNotice: '',
+    activeRowIndex: 0,
+    repairRowIndex: autoPickRepairRow(cloned),
+    preserve: 'left',
+    selection: null,
+    copyNotice: '',
+  };
 }
 
 export function undoState(state: AppState): AppState {
@@ -187,6 +213,7 @@ export function loadExampleState(state: AppState, id: string): AppState {
     pattern,
     baseline: null,
     baselineStructureChanged: false,
+    baselineNotice: '',
     showWitnessModal: false,
     lineageTarget: null,
     lineageNotice: '',
@@ -209,6 +236,7 @@ export function startNewSwatchState(state: AppState): AppState {
     exampleId: '',
     baseline: null,
     baselineStructureChanged: false,
+    baselineNotice: '',
     showWitnessModal: false,
     lineageTarget: null,
     lineageNotice: '',
@@ -236,6 +264,7 @@ export function importPatternState(state: AppState, pattern: PatternInput): AppS
     pattern: cloned,
     baseline: null,
     baselineStructureChanged: false,
+    baselineNotice: '',
     showWitnessModal: false,
     showRuleLabModal: false,
     lineageTarget: null,

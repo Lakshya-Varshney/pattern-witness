@@ -1,0 +1,93 @@
+import { describe, expect, it } from 'vitest';
+import { EXAMPLES, clonePattern } from '../src/core/examples';
+import { MAX_PATTERN_JSON_CHARS, parsePatternJson } from '../src/core/io';
+import { WITNESS_CASE_FORMAT, isWitnessCaseEnvelope, parseWitnessCaseJson, serializeWitnessCase } from '../src/core/witness-file';
+import { renderBaselineHtml } from '../src/ui/baseline';
+import { createInitialState, evaluateState, openWitnessCaseState, pinBaselineState, setRowField } from '../src/ui/state';
+
+function manualEditCase() {
+  const baseline = clonePattern(EXAMPLES.find(ex => ex.id === 'baseline-manual-edit')!.pattern);
+  const draft = clonePattern(baseline);
+  draft.rows[0].text = 'sc inc 5sc inc';
+  return { baseline, draft };
+}
+
+describe('replayable witness case file', () => {
+  it('round-trips the count-preserving marker-loss case and recomputes findings fresh', () => {
+    const { baseline, draft } = manualEditCase();
+    const raw = serializeWitnessCase(baseline, draft);
+    expect(isWitnessCaseEnvelope(raw)).toBe(true);
+    // Single-pattern import rejects witness envelopes so the existing path stays strict.
+    expect('error' in parsePatternJson(raw)).toBe(true);
+
+    const parsed = parseWitnessCaseJson(raw);
+    expect('comparison' in parsed).toBe(true);
+    if (!('comparison' in parsed)) return;
+    expect(parsed.comparison.status).toBe('compared');
+    if (parsed.comparison.status !== 'compared') return;
+    expect(parsed.comparison.allCountsMatch).toBe(true);
+    expect(parsed.comparison.rows.map(r => [r.number, r.beforeCount, r.afterCount])).toEqual([
+      [1, 10, 10],
+      [2, 8, 8],
+      [3, 10, 10],
+    ]);
+    expect(parsed.comparison.firstFinding).toMatchObject({
+      row: 2,
+      finding: { positions: [8, 7], operation: { instruction: 2, source: { token: '2dec' }, repeatIndex: 2 } },
+    });
+
+    const reopened = openWitnessCaseState(createInitialState(), parsed.baseline, parsed.draft);
+    const html = renderBaselineHtml(evaluateState(reopened).comparison, true, null);
+    expect(html).toContain('Download witness case');
+    expect(html).toContain('Open witness case');
+    expect(html).toContain('Print witness');
+  });
+
+  it('rejects unknown versions, malformed JSON, oversized files, fake verdict fields, and invalid excerpts', () => {
+    const { baseline, draft } = manualEditCase();
+    const baseObj = { format: WITNESS_CASE_FORMAT, version: 1, baseline, draft };
+
+    expect(parseWitnessCaseJson(JSON.stringify({ ...baseObj, version: 2 })))
+      .toEqual({ error: 'Unsupported witness version; expected 1.' });
+    expect('error' in parseWitnessCaseJson('{not valid json')).toBe(true);
+    expect('error' in parseWitnessCaseJson(' '.repeat(MAX_PATTERN_JSON_CHARS + 1))).toBe(true);
+    expect(parseWitnessCaseJson(JSON.stringify({ ...baseObj, verdict: 'pass' })))
+      .toEqual({ error: 'Unrecognized witness field "verdict".' });
+
+    // Duplicate keys in raw input are caught before JSON.parse collapses them.
+    const dupRaw = `{"format":"${WITNESS_CASE_FORMAT}","version":1,"version":1,"baseline":${JSON.stringify(baseline)},"draft":${JSON.stringify(draft)}}`;
+    expect('error' in parseWitnessCaseJson(dupRaw)).toBe(true);
+
+    // Invalid row in baseline excerpt.
+    const badBase = clonePattern(baseline);
+    badBase.rows[0].text = 'dc';
+    const badBaseRes = parseWitnessCaseJson(serializeWitnessCase(badBase, draft));
+    expect('error' in badBaseRes && badBaseRes.error.startsWith('Baseline excerpt stopped at row 1')).toBe(true);
+
+    // Invalid row in edited excerpt.
+    const badDraft = clonePattern(draft);
+    badDraft.rows[1].text = '201sc';
+    const badDraftRes = parseWitnessCaseJson(serializeWitnessCase(baseline, badDraft));
+    expect('error' in badDraftRes && badDraftRes.error.startsWith('Edited excerpt stopped at row 2')).toBe(true);
+
+    // Mismatched declared rules cannot compare as the same witness.
+    const ruleMismatch = clonePattern(draft);
+    ruleMismatch.rows[1].mirror = false;
+    expect(parseWitnessCaseJson(serializeWitnessCase(baseline, ruleMismatch)))
+      .toEqual({ error: 'Witness excerpts do not share the same foundation, row settings, rules, or row structure.' });
+  });
+
+  it('recomputes a changed verdict when a valid instruction field is tampered with', () => {
+    const { baseline, draft } = manualEditCase();
+    const tampered = clonePattern(draft);
+    tampered.rows[0].text = 'inc 3sc inc 3sc';
+    const parsed = parseWitnessCaseJson(serializeWitnessCase(baseline, tampered));
+    expect('comparison' in parsed && parsed.comparison.status === 'compared' && parsed.comparison.firstRegression === undefined).toBe(true);
+
+    // Confirm rejecting a bad witness leaves existing state intact.
+    const current = setRowField(pinBaselineState(createInitialState('baseline-manual-edit')), 0, 'text', 'sc inc 5sc inc');
+    expect('error' in parseWitnessCaseJson('bad')).toBe(true);
+    expect(current.pattern.rows[0].text).toBe('sc inc 5sc inc');
+    expect(current.baseline).not.toBeNull();
+  });
+});

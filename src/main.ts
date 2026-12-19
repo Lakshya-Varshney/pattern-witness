@@ -6,6 +6,7 @@ import { renderDiagramHtml } from './ui/diagram';
 import { renderEditorHtml } from './ui/editor';
 import { esc } from './ui/escape';
 import { buildLabPair } from './core/rule-lab';
+import { isWitnessCaseEnvelope, parseWitnessCaseJson, serializeWitnessCase } from './core/witness-file';
 import { renderBaselineWitnessHtml, renderPrintCardsHtml } from './ui/print';
 import { renderRepairHtml, renderVerdictsHtml } from './ui/results';
 import { normalizeRuleLabState, renderRuleLabHtml } from './ui/rule-lab';
@@ -20,6 +21,7 @@ import {
   loadExampleState,
   loadLabPairState,
   moveRowState,
+  openWitnessCaseState,
   pinBaselineState,
   redoState,
   removeRowState,
@@ -216,7 +218,7 @@ function renderOutputsOnly(): void {
   const repairSlot = appEl!.querySelector<HTMLDivElement>('#repair-slot');
   const printSlot = appEl!.querySelector<HTMLDivElement>('#print-area');
 
-  if (baselineSlot) baselineSlot.innerHTML = renderBaselineHtml(comparison, !report.stopped, state.selection);
+  if (baselineSlot) baselineSlot.innerHTML = renderBaselineHtml(comparison, !report.stopped, state.selection, state.baselineNotice);
   if (verdictSlot) verdictSlot.innerHTML = renderVerdictsHtml(state.pattern, report, state.selection, state.copyNotice);
   if (diagramSlot) {
     diagramSlot.innerHTML = renderDiagramHtml(
@@ -404,6 +406,28 @@ appEl.addEventListener('change', event => {
     const ev = evaluateState(state);
     renderModals(ev.report, ev.repair, ev.comparison);
     appEl!.querySelector<HTMLInputElement>(`[data-field="lab-prediction"][data-challenge-id="${cid}"][value="${target.value}"]`)?.focus({ preventScroll: true });
+  } else if (field === 'witness-file') {
+    const file = (target as HTMLInputElement).files?.[0];
+    if (!file) return;
+    if (file.size > 262_144) {
+      state = { ...state, baselineNotice: 'Selected witness file exceeds the 256 KB import limit.' };
+      renderOutputsOnly();
+      return;
+    }
+    file.text().then(text => {
+      const parsed = parseWitnessCaseJson(text);
+      if ('error' in parsed) {
+        state = { ...state, baselineNotice: parsed.error };
+        renderOutputsOnly();
+        return;
+      }
+      state = openWitnessCaseState(state, parsed.baseline, parsed.draft);
+      renderFull();
+      appEl!.querySelector<HTMLButtonElement>('[data-action="open-witness"]')?.focus({ preventScroll: true });
+    }).catch(() => {
+      state = { ...state, baselineNotice: 'Could not read the selected witness file.' };
+      renderOutputsOnly();
+    });
   } else if (field === 'json-file') {
     const file = (target as HTMLInputElement).files?.[0];
     if (!file) return;
@@ -414,6 +438,21 @@ appEl.addEventListener('change', event => {
       return;
     }
     file.text().then(text => {
+      if (isWitnessCaseEnvelope(text)) {
+        const witness = parseWitnessCaseJson(text);
+        if ('error' in witness) {
+          state = { ...state, jsonError: witness.error };
+          const { report, repair, comparison } = evaluateState(state);
+          renderModals(report, repair, comparison);
+          const area = appEl!.querySelector<HTMLTextAreaElement>('#json-pattern-input');
+          if (area) area.value = text;
+          return;
+        }
+        state = openWitnessCaseState(state, witness.baseline, witness.draft);
+        renderFull();
+        appEl!.querySelector<HTMLButtonElement>('[data-action="open-witness"]')?.focus({ preventScroll: true });
+        return;
+      }
       const parsed = parsePatternJson(text);
       if ('error' in parsed) {
         state = { ...state, jsonError: parsed.error };
@@ -569,6 +608,18 @@ appEl.addEventListener('click', event => {
     state = { ...state, showWitnessModal: true, showPrintModal: false, showRuleLabModal: false, showJsonModal: false, jsonError: '' };
     renderOutputsOnly();
     appEl!.querySelector<HTMLButtonElement>('[data-action="close-witness"]')?.focus();
+  } else if (action === 'download-witness-case') {
+    if (!state.baseline || evaluateState(state).comparison?.status !== 'compared') return;
+    const raw = serializeWitnessCase(state.baseline.pattern, state.pattern);
+    const blob = new Blob([raw], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `${state.exampleId || 'pattern-witness'}-witness.json`;
+    document.body.append(link);
+    link.click();
+    link.remove();
+    URL.revokeObjectURL(url);
   } else if (action === 'open-rule-lab') {
     state = { ...state, showRuleLabModal: true, showPrintModal: false, showWitnessModal: false, showJsonModal: false, jsonError: '' };
     renderOutputsOnly();
@@ -613,6 +664,21 @@ appEl.addEventListener('click', event => {
     appEl!.querySelector<HTMLTextAreaElement>('#json-pattern-input')?.focus();
   } else if (action === 'import-json') {
     const raw = appEl!.querySelector<HTMLTextAreaElement>('#json-pattern-input')?.value ?? '';
+    if (isWitnessCaseEnvelope(raw)) {
+      const witness = parseWitnessCaseJson(raw);
+      if ('error' in witness) {
+        state = { ...state, jsonError: witness.error };
+        const { report, repair, comparison } = evaluateState(state);
+        renderModals(report, repair, comparison);
+        const area = appEl!.querySelector<HTMLTextAreaElement>('#json-pattern-input');
+        if (area) area.value = raw;
+        return;
+      }
+      state = openWitnessCaseState(state, witness.baseline, witness.draft);
+      renderFull();
+      appEl!.querySelector<HTMLButtonElement>('[data-action="open-witness"]')?.focus({ preventScroll: true });
+      return;
+    }
     const parsed = parsePatternJson(raw);
     if ('error' in parsed) {
       state = { ...state, jsonError: parsed.error };
