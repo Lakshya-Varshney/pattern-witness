@@ -1,5 +1,5 @@
 // CLI runner sharing the DOM-independent checker.
-// Usage: node scripts/check.mjs <pattern.json | -> [--repair] [--row <1-based>] [--preserve left|right] [--json]
+// Usage: node scripts/check.mjs <pattern-or-witness.json | -> [--witness] [--repair] [--row <1-based>] [--preserve left|right] [--json]
 
 import fs from 'node:fs';
 import path from 'node:path';
@@ -7,6 +7,7 @@ import { build } from 'esbuild';
 
 const args = process.argv.slice(2);
 let fileArg = '';
+let wantWitness = false;
 let wantRepair = false;
 let wantJson = false;
 let rowArg = '';
@@ -16,7 +17,8 @@ let hasPreserveFlag = false;
 
 for (let i = 0; i < args.length; i++) {
   const arg = args[i];
-  if (arg === '--repair') wantRepair = true;
+  if (arg === '--witness') wantWitness = true;
+  else if (arg === '--repair') wantRepair = true;
   else if (arg === '--json') wantJson = true;
   else if (arg === '--row') {
     if (i + 1 >= args.length) {
@@ -33,7 +35,7 @@ for (let i = 0; i < args.length; i++) {
     hasPreserveFlag = true;
     preserve = args[++i];
   } else if (arg === '-h' || arg === '--help') {
-    console.log('Usage: node scripts/check.mjs <pattern.json | -> [--repair] [--row N] [--preserve left|right] [--json]');
+    console.log('Usage: node scripts/check.mjs <pattern-or-witness.json | -> [--witness] [--repair] [--row N] [--preserve left|right] [--json]');
     process.exit(0);
   } else if (!arg.startsWith('-') || arg === '-') {
     if (fileArg) {
@@ -59,6 +61,10 @@ if ((hasRowFlag || hasPreserveFlag) && !wantRepair) {
   console.error('--row and --preserve require --repair.');
   process.exit(2);
 }
+if (wantWitness && (wantRepair || hasRowFlag || hasPreserveFlag)) {
+  console.error('--witness cannot be combined with --repair, --row, or --preserve.');
+  process.exit(2);
+}
 if (hasRowFlag && (!/^[1-9][0-9]*$/.test(rowArg) || !Number.isSafeInteger(Number(rowArg)))) {
   console.error('--row must be a positive integer.');
   process.exit(2);
@@ -71,6 +77,7 @@ const bundled = await build({
       export { checkPattern } from './src/core/check.ts';
       export { formatPlainReport, parsePatternJson, MAX_PATTERN_JSON_CHARS } from './src/core/io.ts';
       export { suggestRepair } from './src/core/repair.ts';
+      export { formatWitnessReport, isWitnessCaseEnvelope, parseWitnessCaseJson, MAX_WITNESS_FILE_BYTES } from './src/core/witness-file.ts';
     `,
     resolveDir: path.resolve(import.meta.dirname, '..'),
     loader: 'ts',
@@ -100,6 +107,33 @@ try {
 } catch (err) {
   console.error(`Failed to read input: ${err instanceof Error ? err.message : String(err)}`);
   process.exit(2);
+}
+
+if (wantWitness || core.isWitnessCaseEnvelope(raw)) {
+  if (wantRepair || hasRowFlag || hasPreserveFlag) {
+    console.error('Witness files do not support --repair, --row, or --preserve.');
+    process.exit(2);
+  }
+  if (Buffer.byteLength(raw, 'utf8') > core.MAX_WITNESS_FILE_BYTES) {
+    console.error('Witness file exceeds the 256 KiB limit.');
+    process.exit(2);
+  }
+  const witness = core.parseWitnessCaseJson(raw);
+  if ('error' in witness) {
+    console.error(`Invalid witness JSON: ${witness.error}`);
+    process.exit(2);
+  }
+  if (wantJson) {
+    console.log(JSON.stringify({
+      baseline: witness.baseline.pattern,
+      draft: witness.draft,
+      report: witness.report,
+      comparison: witness.comparison,
+    }, null, 2));
+  } else {
+    console.log(core.formatWitnessReport(witness.baseline.pattern, witness.draft, witness.report, witness.comparison));
+  }
+  process.exit(witness.comparison.status === 'compared' && witness.comparison.firstRegression ? 1 : 0);
 }
 
 const parsed = core.parsePatternJson(raw);

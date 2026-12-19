@@ -37,4 +37,48 @@ describe('terminal checker', () => {
     expect(oversized.status).toBe(2);
     expect(oversized.stderr).toContain('exceeds the maximum size');
   });
+
+  it('replays witness case JSON files with regression exit codes and rejects invalid witnesses', () => {
+    const baseline = {
+      width: '8',
+      marker: '6',
+      direction: 'ltr',
+      confirmTurning: true,
+      rows: [
+        { text: 'inc 3sc inc 3sc', expected: '10', setup: 'uncounted' },
+        { text: '2dec 6sc', expected: '8', mirror: true, setup: 'uncounted' },
+      ],
+    };
+    const same = JSON.stringify({ format: 'pattern-witness-case', version: 1, baseline, draft: baseline });
+    const passRes = run(['-', '--witness'], same);
+    expect(passRes.status, passRes.stderr).toBe(0);
+    expect(passRes.stdout).toContain('First new consequence: none');
+
+    const regDraft = {
+      ...baseline,
+      rows: [{ ...baseline.rows[0], text: 'sc inc 5sc inc' }, baseline.rows[1]],
+    };
+    const regRaw = JSON.stringify({ format: 'pattern-witness-case', version: 1, baseline, draft: regDraft });
+    // Auto-detects witness envelope even without --witness.
+    const regRes = run(['-'], regRaw);
+    expect(regRes.status, regRes.stderr).toBe(1);
+    expect(regRes.stdout).toContain('2dec');
+    expect(regRes.stdout).toContain('physical 7-8');
+
+    const jsonRes = run(['-', '--witness', '--json'], regRaw);
+    expect(jsonRes.status).toBe(1);
+    expect(JSON.parse(jsonRes.stdout).comparison.firstRegression).toMatchObject({ row: 2, kind: 'loss' });
+
+    const badVer = run(['-'], JSON.stringify({ format: 'pattern-witness-case', version: 2, baseline, draft: baseline }));
+    expect(badVer.status).toBe(2);
+    expect(badVer.stderr).toContain('Unsupported witness version');
+
+    const conflict = run(['-', '--witness', '--repair'], regRaw);
+    expect(conflict.status).toBe(2);
+    expect(conflict.stderr).toContain('cannot be combined');
+
+    const wrongType = run(['-', '--witness'], JSON.stringify(baseline));
+    expect(wrongType.status).toBe(2);
+    expect(wrongType.stderr).toContain('Unrecognized witness field "width"');
+  });
 });
