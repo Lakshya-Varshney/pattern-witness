@@ -97,4 +97,72 @@ describe('exhaustive small-row equivalence against independent simulator', () =>
 
     expect(safeCount).toBeGreaterThan(20);
   });
+
+  it('handles multi-row repairs with decreases and edge rules without introducing new downstream findings', () => {
+    const cases: PatternInput[] = [
+      {
+        width: '8',
+        marker: '7',
+        direction: 'ltr',
+        confirmTurning: true,
+        rows: [
+          { ...emptyRow(), text: 'inc 4sc inc 2sc', edge: true, setup: 'uncounted' },
+          { ...emptyRow(), text: 'inc inc 2sc inc 5sc', mirror: true, setup: 'uncounted' },
+        ],
+      },
+      {
+        width: '10',
+        marker: '5',
+        direction: 'rtl',
+        confirmTurning: true,
+        rows: [
+          { ...emptyRow(), text: 'dec 2inc sc 2inc sc dec', mirror: true, setup: 'uncounted' },
+          { ...emptyRow(), text: 'inc 10sc inc', edge: true, setup: 'uncounted' },
+        ],
+      },
+    ];
+
+    for (const p of cases) {
+      for (const preserve of ['left', 'right'] as const) {
+        const res = suggestRepair(p, 0, preserve);
+        if (res.status === 'safe') {
+          expect(res.candidate?.regressions).toHaveLength(0);
+          expect(res.candidate?.newDownstreamFindings).toHaveLength(0);
+        } else if (res.status === 'blocked') {
+          expect(res.canApply).toBe(false);
+          expect(res.candidate?.regressions.length).toBeGreaterThan(0);
+        }
+      }
+    }
+  });
+
+  it('stays responsive inside the documented 100-row x 200-stitch bounds', () => {
+    const tailRows = Array.from({ length: 99 }, () => ({ ...emptyRow(), text: '200sc', mirror: true, setup: 'uncounted' as const }));
+
+    const edge198: PatternInput = {
+      width: '198',
+      marker: '1',
+      direction: 'ltr',
+      confirmTurning: true,
+      rows: [{ ...emptyRow(), text: '2sc inc 193sc inc sc', edge: true, setup: 'uncounted' }, ...tailRows],
+    };
+    const t0 = performance.now();
+    const r1 = suggestRepair(edge198, 0, 'left');
+    const elapsed1 = performance.now() - t0;
+    expect(r1.status).toBe('none');
+    expect(elapsed1).toBeLessThan(500);
+
+    const edge150: PatternInput = {
+      width: '150',
+      marker: '1',
+      direction: 'ltr',
+      confirmTurning: true,
+      rows: [{ ...emptyRow(), text: `${'inc '.repeat(50)}100sc`, edge: true, setup: 'uncounted' }, ...tailRows],
+    };
+    const t1 = performance.now();
+    const r2 = suggestRepair(edge150, 0, 'left');
+    const elapsed2 = performance.now() - t1;
+    expect(r2.status).toBe('none');
+    expect(elapsed2).toBeLessThan(500);
+  });
 });

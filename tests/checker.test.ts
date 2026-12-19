@@ -396,4 +396,110 @@ describe('empty, malformed, oversized, and ambiguous inputs', () => {
     expect(r.rows[0].checks.edge.verdict).toBe('fail');
     expect(r.rows[0].findings[0].code).toBe('distinct-edges');
   });
+
+  it('rejects Unicode BOM, NBSP, ZWSP, and prototype-pollution tokens cleanly', () => {
+    for (const text of ['sc\uFEFFinc', 'sc\u00A0inc', '\u200B4sc', '__proto__', 'constructor', 'toString', '２sc']) {
+      const r = checkPattern(pattern({ width: '8', rows: [{ ...emptyRow(), text }] }));
+      expect(r.stopped?.code, `Expected token rejection for ${JSON.stringify(text)}`).toBe('token');
+    }
+    const zwsp = checkPattern(pattern({ width: '8', rows: [{ ...emptyRow(), text: '\u200B4sc' }] }));
+    expect(zwsp.stopped?.message).toContain('U+200B');
+
+    for (const width of ['\uFEFF4', '\u00A04\u00A0', '+4']) {
+      const r = checkPattern(pattern({ width, rows: [{ ...emptyRow(), text: '4sc' }] }));
+      expect(r.stopped?.code).toBe('width');
+    }
+  });
+});
+
+describe('judge-discovered edge cases and repair regressions', () => {
+  it('blocks repair when an already-failing downstream row gains new fail findings', () => {
+    const p = pattern({
+      width: '8',
+      marker: '7',
+      rows: [
+        { ...emptyRow(), text: 'inc 4sc inc 2sc', edge: true, setup: 'uncounted' },
+        { ...emptyRow(), text: 'inc inc 2sc inc 5sc', mirror: true, setup: 'uncounted' },
+      ],
+    });
+    const res = suggestRepair(p, 0, 'left');
+    expect(res.status).toBe('blocked');
+    expect(res.canApply).toBe(false);
+    expect(res.candidate?.beforeReport.rows[1].checks.mirror.verdict).toBe('fail');
+    expect(res.candidate?.afterReport.rows[1].checks.mirror.verdict).toBe('fail');
+    expect(res.candidate?.newDownstreamFindings.length).toBeGreaterThanOrEqual(2);
+    expect(res.candidate?.regressions.length).toBeGreaterThanOrEqual(2);
+    expect(res.reason).toContain('row 2');
+  });
+
+  it('reports count mismatch directly instead of contradictory conflict message on repair', () => {
+    const p = pattern({
+      width: '8',
+      marker: '4',
+      rows: [{ ...emptyRow(), text: 'inc 5sc inc sc', expected: '9', mirror: true, edge: true, setup: 'uncounted' }],
+    });
+    const res = suggestRepair(p, 0, 'left');
+    expect(res.status).toBe('none');
+    expect(res.canApply).toBe(false);
+    expect(res.reason).toContain('Expected 9');
+    expect(res.reason).not.toContain('satisfies mirror shaping; moving increase');
+    expect(res.partialFixes).toHaveLength(0);
+  });
+
+  it('explains single partial fix accurately when both mirror and edge are enabled', () => {
+    const p = pattern({
+      width: '8',
+      marker: '4',
+      rows: [{ ...emptyRow(), text: 'sc inc 3sc inc 2sc', mirror: true, edge: true, setup: 'uncounted' }],
+    });
+    const res = suggestRepair(p, 0, 'left');
+    expect(res.status).toBe('none');
+    expect(res.partialFixes).toHaveLength(1);
+    expect(res.reason).toContain('alone');
+  });
+
+  it('notes independent exact-edge option when mirror is unavailable after marker loss', () => {
+    const p = pattern({
+      width: '8',
+      marker: '4',
+      rows: [{ ...emptyRow(), text: '3sc dec 3sc', mirror: true, edge: true, setup: 'uncounted' }],
+    });
+    const res = suggestRepair(p, 0, 'left');
+    expect(res.status).toBe('unavailable');
+    expect(res.reason).toContain('Exact-edge widening');
+  });
+
+  it('updates lostAt when a replacement marker is immediately consumed by a decrease on the same row', () => {
+    const p = pattern({
+      width: '6',
+      marker: '3',
+      rows: [
+        { ...emptyRow(), text: '2sc dec 2sc', mirror: true, setup: 'uncounted' },
+        { ...emptyRow(), text: '2sc dec sc', replacement: '2', mirror: true, setup: 'uncounted' },
+      ],
+    });
+    const r = checkPattern(p);
+    expect(r.rows[0].checks.mirror.verdict).toBe('unavailable');
+    expect(r.rows[0].checks.mirror.message).toContain('row 1');
+    expect(r.rows[1].checks.mirror.verdict).toBe('unavailable');
+    expect(r.rows[1].checks.mirror.message).toContain('row 2');
+  });
+
+  it('handles width-2 mirror and exact-edge combinations', () => {
+    const bothPass = checkPattern(pattern({
+      width: '2',
+      marker: '1',
+      rows: [{ ...emptyRow(), text: 'inc inc', expected: '4', mirror: true, edge: true, setup: 'uncounted' }],
+    }));
+    expect(bothPass.rows[0].checks.mirror.verdict).toBe('pass');
+    expect(bothPass.rows[0].checks.edge.verdict).toBe('pass');
+
+    const decLoss = checkPattern(pattern({
+      width: '2',
+      marker: '1',
+      rows: [{ ...emptyRow(), text: 'dec', mirror: true, edge: true, setup: 'uncounted' }],
+    }));
+    expect(decLoss.rows[0].checks.mirror.verdict).toBe('unavailable');
+    expect(decLoss.rows[0].checks.edge.verdict).toBe('fail');
+  });
 });
