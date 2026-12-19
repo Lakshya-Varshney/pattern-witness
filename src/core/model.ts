@@ -75,6 +75,7 @@ export interface Finding {
   source?: Source;
   operation?: TracedOperation;
   positions?: number[];
+  markerOrigin?: { row: number; gap: number };
 }
 
 export interface Check {

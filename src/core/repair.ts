@@ -226,7 +226,8 @@ function buildMovedDecText(row: CheckedRow, fromStart: number, toStart: number):
 
 function findingKey(finding: Finding): string {
   const pos = finding.positions ? [...finding.positions].sort((a, b) => a - b).join(',') : '';
-  return `${finding.row}|${finding.rule}|${finding.kind}|${finding.code}|${pos}`;
+  const origin = finding.markerOrigin;
+  return `${finding.row}|${finding.rule}|${finding.kind}|${finding.code}|${pos}|${origin?.row ?? ''},${origin?.gap ?? ''}`;
 }
 
 function isRegressionVerdict(before: Check['verdict'], after: Check['verdict']): boolean {

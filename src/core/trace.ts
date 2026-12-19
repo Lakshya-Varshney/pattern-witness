@@ -19,10 +19,6 @@ export function traceRow(
 
   let consumed = 0;
   let produced = 0;
-  const leftCounts = new Map<number, number>();
-  const lostGapSet = new Set<number>();
-  const lostGaps: LostGap[] = [];
-  for (const g of inputGaps) leftCounts.set(g, 0);
   const traced: TracedOperation[] = [];
 
   for (const operation of operations) {
@@ -48,16 +44,6 @@ export function traceRow(
     const step = { ...operation, inputs, outputs };
     traced.push(step);
 
-    for (const g of inputGaps) {
-      const fromLeft = inputs.filter(position => position <= g).length;
-      if (fromLeft === inputs.length) {
-        leftCounts.set(g, (leftCounts.get(g) ?? 0) + give);
-      } else if (fromLeft > 0) {
-        lostGapSet.add(g);
-        lostGaps.push({ gap: g, operation: step });
-      }
-    }
-
     consumed += take;
     produced += give;
   }
@@ -81,15 +67,28 @@ export function traceRow(
     for (const step of traced) step.outputs = step.outputs.map(position => produced + 1 - position);
   }
 
-  const outputGaps = inputGaps
-    .filter(g => !lostGapSet.has(g))
-    .map(g => leftCounts.get(g) ?? 0)
-    .sort((a, b) => a - b);
+  const outputBoundary = new Map<number, number>();
+  const crossedBoundary = new Map<number, TracedOperation>();
+  if (inputGaps.length) {
+    // A surviving gap is the right boundary of the operation immediately to its left.
+    for (const step of traced) {
+      outputBoundary.set(Math.max(...step.inputs), Math.max(...step.outputs));
+      if (step.stitch === 'dec') crossedBoundary.set(Math.min(...step.inputs), step);
+    }
+  }
+  const outputGaps: number[] = [];
+  const lostGaps: LostGap[] = [];
+  for (const gap of inputGaps) {
+    const crossedBy = crossedBoundary.get(gap);
+    if (crossedBy) lostGaps.push({ gap, operation: crossedBy });
+    else outputGaps.push(outputBoundary.get(gap)!);
+  }
+  if (direction === 'rtl') lostGaps.reverse();
 
   // Keep primary mirror marker inactive after prior primary loss even if secondary markers survive.
   const primaryInput = hasPrimaryMarker && inputGaps.length ? inputGaps[0] : null;
-  const primaryLost = primaryInput !== null ? lostGaps.find(l => l.gap === primaryInput)?.operation : undefined;
-  const primaryOutput = primaryInput === null || primaryLost ? null : (leftCounts.get(primaryInput) ?? 0);
+  const primaryLost = primaryInput === null ? undefined : crossedBoundary.get(primaryInput);
+  const primaryOutput = primaryInput === null || primaryLost ? null : outputBoundary.get(primaryInput)!;
 
   return {
     trace: {

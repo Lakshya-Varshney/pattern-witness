@@ -26,6 +26,7 @@ export function checkPattern(pattern: PatternInput): Report {
 
   let inputWidth = width;
   let gaps = parsedMarkers;
+  let markerOrigins = gaps.map(gap => ({ row: 0, gap }));
   let primaryActive = parsedMarkers.length > 0;
   let lostAt: number | undefined;
   for (const [index, input] of pattern.rows.entries()) {
@@ -47,6 +48,7 @@ export function checkPattern(pattern: PatternInput): Report {
         return inputError(rows, number, 'replacement', 'Place replacement marker(s) between two input stitches (e.g. 4 or 2, 6).');
       }
       gaps = replacementGaps;
+      markerOrigins = gaps.map(gap => ({ row: number, gap }));
       primaryActive = true;
       lostAt = undefined;
     }
@@ -65,7 +67,15 @@ export function checkPattern(pattern: PatternInput): Report {
       findings.push({ row: number, rule, kind, code, message, operation, source: operation?.source, positions: operation?.inputs });
     };
     for (const loss of trace.lostGaps) {
-      add('marker', 'loss', 'marker-loss', `Decrease over physical stitches ${ascending(loss.operation.inputs).join(' and ')} consumes the marker after stitch ${loss.gap}.`, loss.operation);
+      const markerOrigin = markerOrigins[gaps.indexOf(loss.gap)];
+      const origin = markerOrigin.row ? `row ${markerOrigin.row} input` : 'the foundation';
+      const label = gaps.length > 1 || markerOrigin.gap !== loss.gap
+        ? ` (placed after stitch ${markerOrigin.gap} on ${origin})` : '';
+      const message = `Decrease over physical stitches ${ascending(loss.operation.inputs).join(' and ')} consumes the marker after stitch ${loss.gap}${label}.`;
+      findings.push({
+        row: number, rule: 'marker', kind: 'loss', code: 'marker-loss', message, markerOrigin,
+        operation: loss.operation, source: loss.operation.source, positions: loss.operation.inputs,
+      });
     }
 
     const count = checkCount(trace.outputWidth, expected);
@@ -129,6 +139,11 @@ export function checkPattern(pattern: PatternInput): Report {
       checks: { count, mirror, edge, edgeDec, singleEdge: singleEdgeCheck },
       findings,
     });
+    // Surviving markers stay in the same left-to-right order as their output gaps.
+    if (trace.lostGaps.length) {
+      const lost = new Set(trace.lostGaps.map(loss => loss.gap));
+      markerOrigins = markerOrigins.filter((_, i) => !lost.has(gaps[i]));
+    }
     gaps = trace.outputGaps;
     inputWidth = trace.outputWidth;
   }

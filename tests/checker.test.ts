@@ -712,4 +712,25 @@ describe('extended rules, inc3, decrease shift repair, and multiple markers', ()
     expect(res.reason).toContain('single-edge widening');
     expect(res.reason).not.toContain('fixes exact-edge widening');
   });
+
+  it('blocks a repair that changes which marker a downstream decrease consumes', () => {
+    const res = suggestRepair(pattern({
+      width: '8',
+      marker: '6, 7',
+      rows: [
+        { ...emptyRow(), text: 'inc 3sc inc 3sc', edge: true, expected: '10' },
+        { ...emptyRow(), text: 'sc dec 7sc', expected: '9' },
+      ],
+    }), 0, 'left');
+
+    expect(res.status).toBe('blocked');
+    expect(res.canApply).toBe(false);
+    const candidate = res.candidate!;
+    expect(candidate.beforeReport.rows[1].trace.inputGaps).toEqual([8, 9]);
+    expect(candidate.afterReport.rows[1].trace.inputGaps).toEqual([7, 8]);
+    expect(candidate.beforeReport.rows[1].findings[0].markerOrigin).toEqual({ row: 0, gap: 6 });
+    expect(candidate.afterReport.rows[1].findings[0].markerOrigin).toEqual({ row: 0, gap: 7 });
+    expect(candidate.regressions[0]).toMatchObject({ row: 2, kind: 'loss', positions: [9, 8] });
+    expect(res.reason).toContain('placed after stitch 7 on the foundation');
+  });
 });
