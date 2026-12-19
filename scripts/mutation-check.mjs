@@ -1,11 +1,11 @@
 // Reproducible mutation check for Pattern Witness.
 // Copies the project into a temporary directory (never mutating the working tree),
-// injects 11 targeted defects one at a time, and verifies the Vitest suite catches each one.
+// injects targeted defects one at a time and checks for failing test assertions.
 
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { execSync } from 'node:child_process';
+import { spawnSync } from 'node:child_process';
 
 const repoRoot = process.cwd();
 const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'pattern-witness-mut-'));
@@ -32,8 +32,8 @@ const mutations = [
   {
     name: 'Retain gap after decrease crosses it',
     file: 'src/core/trace.ts',
-    target: 'const primaryOutput = primaryInput === null || primaryLost ? null : (leftCounts.get(primaryInput) ?? 0);',
-    replacement: 'const primaryOutput = primaryInput === null ? null : (leftCounts.get(primaryInput) ?? 0);',
+    target: 'const primaryOutput = primaryInput === null || primaryLost ? null : outputBoundary.get(primaryInput)!;',
+    replacement: 'const primaryOutput = primaryInput === null ? null : (outputBoundary.get(primaryInput) ?? primaryInput);',
   },
   {
     name: 'Drop fail->worse-fail downstream regression check',
@@ -77,6 +77,12 @@ const mutations = [
     target: "const target = edgeSide === 'left' ? 1 : trace.inputWidth;",
     replacement: "const target = edgeSide === 'left' ? trace.inputWidth : 1;",
   },
+  {
+    name: 'Ignore which marker was lost during replay',
+    file: 'src/core/repair.ts',
+    target: 'const origin = finding.markerOrigin;',
+    replacement: 'const origin = undefined;',
+  },
 ];
 
 function copyDir(src, dest) {
@@ -90,20 +96,41 @@ function copyDir(src, dest) {
 }
 
 let survived = 0;
+function runTests() {
+  const vitest = path.join(tempDir, 'node_modules', 'vitest', 'vitest.mjs');
+  const result = spawnSync(process.execPath, [vitest, 'run', '--reporter=json'], {
+    cwd: tempDir, encoding: 'utf8', maxBuffer: 8 * 1024 * 1024,
+  });
+  if (result.error) throw result.error;
+  try {
+    const report = JSON.parse(result.stdout);
+    if (report.numTotalTests > 0 && (result.status === 0 || result.status === 1)) return report;
+  } catch {
+    // Missing JSON means the test runner failed to produce a report.
+  }
+  throw new Error(`Vitest did not complete (exit ${result.status}): ${result.stderr || result.stdout}`);
+}
+
 try {
   for (const file of ['package.json', 'tsconfig.json', 'vite.config.ts']) {
     if (fs.existsSync(path.join(repoRoot, file))) {
       fs.copyFileSync(path.join(repoRoot, file), path.join(tempDir, file));
     }
   }
-  copyDir(path.join(repoRoot, 'src'), path.join(tempDir, 'src'));
-  copyDir(path.join(repoRoot, 'tests'), path.join(tempDir, 'tests'));
+  for (const dir of ['src', 'tests', 'examples', 'scripts']) {
+    copyDir(path.join(repoRoot, dir), path.join(tempDir, dir));
+  }
 
   const nodeModulesSrc = path.join(repoRoot, 'node_modules');
   const nodeModulesDest = path.join(tempDir, 'node_modules');
   fs.symlinkSync(nodeModulesSrc, nodeModulesDest, process.platform === 'win32' ? 'junction' : 'dir');
 
-  console.log(`Running ${mutations.length} mutations in isolated temp workspace...\n`);
+  const baseline = runTests();
+  if (!baseline.success) {
+    const failed = baseline.testResults.filter(result => result.status === 'failed');
+    throw new Error(`Unmodified suite failed in the isolated workspace:\n${failed.map(result => `${result.name}: ${result.message}`).join('\n')}`);
+  }
+  console.log(`Baseline: ${baseline.numPassedTests} tests passed. Running ${mutations.length} isolated mutations.\n`);
   for (const m of mutations) {
     const filePath = path.join(tempDir, m.file);
     const original = fs.readFileSync(filePath, 'utf8');
@@ -112,13 +139,17 @@ try {
     }
     fs.writeFileSync(filePath, original.replace(m.target, m.replacement), 'utf8');
     try {
-      execSync('npx vitest run', { cwd: tempDir, stdio: 'pipe', encoding: 'utf8' });
-      console.log(`SURVIVED | ${m.name}`);
-      survived++;
-    } catch (err) {
-      const output = `${err.stdout ?? ''}\n${err.stderr ?? ''}`;
-      const fileSummary = output.match(/Test Files\s+[^\n]+/)?.[0]?.trim() ?? 'failed';
-      console.log(`CAUGHT   | ${m.name} (${fileSummary})`);
+      const report = runTests();
+      if (report.numFailedTests > 0 && report.numTotalTests === baseline.numTotalTests) {
+        const tests = report.testResults.flatMap(file => file.assertionResults)
+          .filter(test => test.status === 'failed');
+        console.log(`CAUGHT   | ${m.name} (${tests[0].title})`);
+      } else if (report.success) {
+        console.log(`SURVIVED | ${m.name}`);
+        survived++;
+      } else {
+        throw new Error(`“${m.name}” prevented the complete suite from running.`);
+      }
     } finally {
       fs.writeFileSync(filePath, original, 'utf8');
     }

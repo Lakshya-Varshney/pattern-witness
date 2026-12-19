@@ -28,5 +28,5 @@ jobs:
       - name: Typecheck and build production bundle
         run: npm run build
 
-      - name: Run isolated 11-mutation check
+      - name: Run isolated mutation check
         run: npm run verify:mutations
