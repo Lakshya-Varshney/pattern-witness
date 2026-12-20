@@ -142,6 +142,13 @@ try {
   assert.match(await baseline.innerText(), /First new consequence in row 2/);
   assert.match(await baseline.locator('[data-baseline-row="1"]').innerText(), /Output gap 8 → 7/);
   assert.match(await baseline.locator('[data-baseline-row="3"]').innerText(), /mirror shaping pass → unavailable/);
+  const alignedRuler = baseline.locator('[data-aligned-ruler]');
+  await alignedRuler.waitFor();
+  assert.match(await alignedRuler.locator('[data-aligned-row="1"]').innerText(), /gap 8 → gap 7/);
+  assert.match(await alignedRuler.locator('[data-aligned-row="2"]').innerText(), /Marker consumed \/ unavailable/i);
+  await alignedRuler.locator('.ruler-cell.ruler-loss[data-row="2"][data-positions="7,8"]').click();
+  await page.locator('[data-diagram-row="2"] .fabric-cell.highlighted[data-positions="7,8"][data-instruction="2"]').waitFor();
+  assert.equal(await page.locator('[data-diagram-row="2"] .token-chip.highlighted').innerText(), '2dec');
   await baseline.getByRole('button', { name: /consumes the marker/ }).click();
   await page.locator('[data-diagram-row="2"] .fabric-cell.highlighted[data-positions="7,8"][data-instruction="2"]').waitFor();
   const linkedToken = page.locator('[data-diagram-row="2"] .token-chip.highlighted');

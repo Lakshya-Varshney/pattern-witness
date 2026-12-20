@@ -275,7 +275,15 @@ function renderOutputsOnly(): void {
     );
   }
   if (baselineSlot) {
-    baselineSlot.innerHTML = renderBaselineHtml(comparison, !report.stopped, state.selection, state.baselineNotice, state.pattern.rows.length);
+    baselineSlot.innerHTML = renderBaselineHtml(
+      comparison,
+      !report.stopped,
+      state.selection,
+      state.baselineNotice,
+      state.pattern.rows.length,
+      state.baseline,
+      report,
+    );
   }
   if (verdictSlot) {
     verdictSlot.innerHTML = renderVerdictsHtml(state.pattern, report, state.selection, state.copyNotice, {
@@ -744,6 +752,9 @@ appEl.addEventListener('click', event => {
     } else if (button.classList.contains('placement-chip-btn')) {
       const panel = button.closest('[data-op-audit]') ? '[data-op-audit]' : '#baseline-slot';
       appEl!.querySelector<HTMLElement>(`${panel} .placement-chip-btn[data-row="${row}"][data-instruction="${instruction}"]`)
+        ?.focus({ preventScroll: true });
+    } else if (button.classList.contains('ruler-cell')) {
+      appEl!.querySelector<HTMLElement>(`#baseline-slot .ruler-cell[data-row="${row}"][data-instruction="${instruction}"]`)
         ?.focus({ preventScroll: true });
     }
   } else if (action === 'trace-back') {

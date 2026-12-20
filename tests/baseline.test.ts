@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { compareBaseline, pinBaseline } from '../src/core/baseline';
 import { checkPattern } from '../src/core/check';
+import { EXAMPLES, clonePattern } from '../src/core/examples';
 import { emptyRow, type PatternInput } from '../src/core/model';
 import { renderBaselineHtml } from '../src/ui/baseline';
 import { renderBaselineWitnessHtml } from '../src/ui/print';
@@ -246,5 +247,39 @@ describe('manual draft comparison', () => {
       added: [{ stitch: 'dec', positions: [2, 3], instruction: 2, token: 'dec' }],
     });
     expect(renderBaselineHtml(decComp, true, null)).toContain('dec @ 2–3');
+  });
+
+  it('renders aligned physical ruler distinguishing marker shift, consumption, and placement review', () => {
+    const manual = EXAMPLES.find(ex => ex.id === 'baseline-manual-edit')!;
+    const baseSnap = pinBaseline(manual.pattern)!;
+    const draft = clonePattern(manual.pattern);
+    draft.rows[0].text = 'sc inc 5sc inc';
+    const draftReport = checkPattern(draft);
+    const comp = compareBaseline(baseSnap, draft, draftReport);
+    const html = renderBaselineHtml(comp, true, null, '', draft.rows.length, baseSnap, draftReport);
+    expect(html).toContain('data-aligned-ruler');
+    expect(html).toContain('Output marker: gap 8 → gap 7');
+    expect(html).toContain('Marker consumed / unavailable');
+    expect(html).toContain('data-row="2" data-instruction="2" data-positions="7,8"');
+
+    // Silent shaping move stays labeled Placement review rather than a check failure or marker loss.
+    const silentBase: PatternInput = {
+      width: '8',
+      marker: '4',
+      direction: 'ltr',
+      confirmTurning: true,
+      rows: [{ ...emptyRow(), text: 'sc inc 4sc inc sc', expected: '10', mirror: true, setup: 'uncounted' }],
+    };
+    const silentDraft: PatternInput = {
+      ...silentBase,
+      rows: [{ ...silentBase.rows[0], text: '2sc inc 2sc inc 2sc' }],
+    };
+    const silentSnap = pinBaseline(silentBase)!;
+    const silentReport = checkPattern(silentDraft);
+    const silentComp = compareBaseline(silentSnap, silentDraft, silentReport);
+    const silentHtml = renderBaselineHtml(silentComp, true, null, '', 1, silentSnap, silentReport);
+    expect(silentHtml).toContain('Placement review');
+    expect(silentHtml).not.toContain('Marker consumed / unavailable');
+    expect(silentHtml).not.toContain('Check regressed');
   });
 });

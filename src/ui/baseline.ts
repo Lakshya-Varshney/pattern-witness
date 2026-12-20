@@ -1,6 +1,8 @@
-import type { BaselineComparison, PlacementDiff } from '../core/baseline';
+import type { BaselineComparison, BaselineSnapshot, PlacementDiff } from '../core/baseline';
+import type { Report } from '../core/model';
 import { formatToken } from '../core/parse';
 import { CHECK_LABELS } from '../core/repair-diff';
+import { renderAlignedRulerHtml } from './aligned-ruler';
 import type { Selection } from './diagram';
 import { esc } from './escape';
 import { renderFindingButton } from './results';
@@ -90,9 +92,14 @@ export function renderBaselineHtml(
   selection: Selection | null,
   notice = '',
   totalRows = 0,
+  baseline: BaselineSnapshot | null = null,
+  draftReport: Report | null = null,
 ): string {
   const first = comparison?.status === 'compared' ? comparison.firstFinding : undefined;
   const regression = comparison?.status === 'compared' ? comparison.firstRegression : undefined;
+  const alignedHtml = comparison?.status === 'compared' && baseline && draftReport
+    ? renderAlignedRulerHtml(baseline, draftReport, comparison, selection)
+    : '';
   const canFocus = Boolean(comparison?.status === 'compared' && regression && totalRows > regression.row);
   const omitted = canFocus && regression ? totalRows - regression.row : 0;
   const focusNote = canFocus && regression
@@ -121,6 +128,7 @@ export function renderBaselineHtml(
     </div>
     ${noticeHtml}
     ${comparison ? renderComparison(comparison) : '<p class="panel-note">Pin a traceable pattern, then edit the row instructions to compare the draft under the same checks.</p>'}
+    ${alignedHtml}
     ${focusNote}
     ${first
       ? `<div class="findings-list">${renderFindingButton(first.finding, first.index, selection)}</div>`
