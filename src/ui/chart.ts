@@ -100,7 +100,7 @@ export function renderChartStageHtml(
     <div class="panel chart-stage">
       <div class="chart-stage-head">
         <div class="chart-stage-heading">
-          <h2 class="chart-stage-title">Physical stitch chart · Row ${row.number}</h2>
+          <h2 class="chart-stage-title">Physical stitch chart · Row&nbsp;${row.number}</h2>
           <p class="chart-stage-sub tabular">
             ${row.trace.inputWidth} input → <strong>${row.trace.outputWidth} output sts</strong>
             · Fixed left-to-right physical positions

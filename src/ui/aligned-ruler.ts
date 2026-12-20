@@ -56,15 +56,11 @@ function renderRulerLane(
     }
   }
 
-  const outText = row.trace.outputGaps.length ? `out ◆${row.trace.outputGaps.join(',')}` : 'out none';
-  const lostText = row.trace.lostGaps.length
-    ? ` · <span class="ruler-lost-pill">▲ LOST ${row.trace.lostGaps.map(l => l.gap).join(',')}</span>`
-    : '';
   return `
     <div class="ruler-lane">
       <span class="ruler-lane-label">${label}</span>
       <div class="ruler-scroll">
-        <div class="ruler-strip">${cells}<span class="ruler-meta tabular">${row.trace.outputWidth} sts · ${outText}${lostText}</span></div>
+        <div class="ruler-strip">${cells}</div>
       </div>
     </div>
   `;
