@@ -137,6 +137,36 @@ const mutations = [
     target: 'const missing = expected.filter(p => !observedSet.has(p));',
     replacement: 'const missing: number[] = [];',
   },
+  {
+    name: 'Skip duplicate-key rejection in intent test scanner',
+    file: 'src/core/intent-test.ts',
+    target: 'if (top.keys.has(key)) return `Duplicate JSON field ${JSON.stringify(formatToken(key))}.`;',
+    replacement: 'if (false) return `Duplicate JSON field ${JSON.stringify(formatToken(key))}.`;',
+  },
+  {
+    name: 'Skip intent test version check',
+    file: 'src/core/intent-test.ts',
+    target: 'if (parsed.version !== INTENT_TEST_VERSION) return { error: `Unsupported intent test version; expected ${INTENT_TEST_VERSION}.` };',
+    replacement: 'if (false) return { error: `Unsupported intent test version; expected ${INTENT_TEST_VERSION}.` };',
+  },
+  {
+    name: 'Skip inc3/dec unavailability check in intent test replay',
+    file: 'src/core/intent-test.ts',
+    target: "if (comparison.status === 'unavailable' || comparison.status === 'unset') {",
+    replacement: "if (comparison.status === 'unset') {",
+  },
+  {
+    name: 'Skip inputWidth mismatch check in intent test replay',
+    file: 'src/core/intent-test.ts',
+    target: 'if (checkedRow.trace.inputWidth !== target.inputWidth) {',
+    replacement: 'if (false) {',
+  },
+  {
+    name: 'Skip strictly-ascending/distinct increases check in intent test',
+    file: 'src/core/intent-test.ts',
+    target: 'if (pos <= prev) return \'Field "target.increases" must contain strictly increasing unique positions.\';',
+    replacement: 'if (false) return \'Field "target.increases" must contain strictly increasing unique positions.\';',
+  },
 ];
 
 function copyDir(src, dest) {

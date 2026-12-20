@@ -3,7 +3,8 @@ import type { CheckedRow } from '../core/model';
 import { formatToken } from '../core/parse';
 import type { Selection } from './diagram';
 import { esc } from './escape';
-import type { ExpectedIncreaseTarget } from './state';
+import type { ExpectedIncreaseTarget, PendingIntentPreview } from './expected-state';
+import { canSaveIntentTest, renderIntentPreviewHtml, renderIntentTestActionsHtml } from './intent-test';
 
 export function renderExpectedIncreasesHtml(
   rowNumber: number,
@@ -12,6 +13,8 @@ export function renderExpectedIncreasesHtml(
   draftRaw: string | undefined,
   error: string,
   selection: Selection | null,
+  reportStopped = false,
+  pendingIntentPreview: PendingIntentPreview | null = null,
 ): string {
   const inputVal = draftRaw ?? target?.raw ?? '';
   const placeholder = row ? `e.g. 2, ${Math.max(2, row.trace.inputWidth - 1)}…` : 'Trace row first…';
@@ -91,6 +94,8 @@ export function renderExpectedIncreasesHtml(
     }
   }
 
+  const canSave = canSaveIntentTest(row, target, draftRaw, error, reportStopped);
+
   return `
     <section class="panel expected-inc-panel" aria-label="Expected increase positions">
       <div class="panel-header" style="margin-bottom:6px">
@@ -116,6 +121,8 @@ export function renderExpectedIncreasesHtml(
       </div>
       ${errorHtml}
       ${bodyHtml}
+      ${renderIntentTestActionsHtml(canSave)}
+      ${renderIntentPreviewHtml(pendingIntentPreview)}
     </section>
   `;
 }

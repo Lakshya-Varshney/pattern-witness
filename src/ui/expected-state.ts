@@ -1,6 +1,19 @@
 import { checkPattern } from '../core/check';
 import { parseExpectedIncreases } from '../core/expected-increases';
+import type { IntentTestReplayResult } from '../core/intent-test';
 import type { PatternInput } from '../core/model';
+
+export type PendingIntentPreview =
+  | {
+      filename: string;
+      status: 'error';
+      error: string;
+    }
+  | {
+      filename: string;
+      status: 'ready';
+      result: IntentTestReplayResult;
+    };
 
 export interface ExpectedIncreaseTarget {
   rowIndex: number;

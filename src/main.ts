@@ -1,3 +1,5 @@
+import { checkPattern } from './core/check';
+import { buildIntentTestEnvelope, MAX_INTENT_TEST_BYTES } from './core/intent-test';
 import { decodePatternHash, encodePatternHash, formatPlainReport, isValidSide, parsePatternJson, serializePatternJson } from './core/io';
 import type { Direction, Setup } from './core/model';
 import { renderBalanceAuditHtml } from './ui/balance';
@@ -7,6 +9,8 @@ import type { Selection } from './ui/diagram';
 import { renderEditorHtml, renderRowNavListHtml } from './ui/editor';
 import { esc } from './ui/escape';
 import { renderExpectedIncreasesHtml } from './ui/expected-increases';
+import { ImportGuard, readBoundedUtf8File, type ImportChannel } from './ui/file-import';
+import { buildIntentDownloadFilename, canSaveIntentTest, evaluateCandidateIntentFile } from './ui/intent-test';
 import { renderLineageHtml } from './ui/lineage';
 import { renderMarkerJourneyHtml } from './ui/marker-journey';
 import { buildLabPair } from './core/rule-lab';
@@ -34,7 +38,9 @@ import {
   evaluateState,
   importPatternState,
   loadExampleState,
+  loadIntentTestState,
   loadLabPairState,
+  loadMismatchDemoState,
   moveRowState,
   openWitnessCaseState,
   pinBaselineState,
@@ -55,6 +61,7 @@ import {
 } from './ui/state';
 
 let state = createInitialState();
+const importGuard = new ImportGuard();
 let balanceAuditOpen = false;
 let opAuditOpen = false;
 let opAuditRowIndex = 0;
@@ -272,6 +279,8 @@ function renderOutputsOnly(): void {
       state.expectedIncreaseDraftRaw[idx],
       state.expectedIncreaseErrors[idx] ?? '',
       state.selection,
+      Boolean(report.stopped),
+      state.pendingIntentPreview,
     );
   }
   if (baselineSlot) {
@@ -379,6 +388,7 @@ function closeActiveModal(): void {
     renderOutputsOnly();
     appEl!.querySelector<HTMLButtonElement>('[data-action="open-rule-lab"]')?.focus();
   } else if (state.showJsonModal) {
+    importGuard.cancel('json');
     state = { ...state, showJsonModal: false, jsonError: '' };
     renderOutputsOnly();
     appEl!.querySelector<HTMLButtonElement>('[data-action="open-json"]')?.focus();
@@ -407,6 +417,17 @@ appEl.addEventListener('input', event => {
   } else if (field === 'expected-inc') {
     const idx = Math.min(Math.max(0, state.activeRowIndex), Math.max(0, state.pattern.rows.length - 1));
     state = { ...state, expectedIncreaseDraftRaw: { ...state.expectedIncreaseDraftRaw, [idx]: target.value } };
+    const saveBtn = appEl!.querySelector<HTMLButtonElement>('[data-action="save-intent-test"]');
+    if (saveBtn) {
+      const report = checkPattern(state.pattern);
+      saveBtn.disabled = !canSaveIntentTest(
+        report.rows[idx],
+        state.expectedIncreases[idx] ?? null,
+        target.value,
+        state.expectedIncreaseErrors[idx] ?? '',
+        Boolean(report.stopped),
+      );
+    }
   }
 });
 
@@ -496,70 +517,104 @@ appEl.addEventListener('change', event => {
     renderModals(ev.report, ev.repair, ev.comparison);
     appEl!.querySelector<HTMLInputElement>(`[data-field="lab-prediction"][data-challenge-id="${cid}"][value="${target.value}"]`)?.focus({ preventScroll: true });
   } else if (field === 'witness-file') {
-    const file = (target as HTMLInputElement).files?.[0];
-    if (!file) return;
-    if (file.size > MAX_WITNESS_FILE_BYTES) {
-      state = { ...state, baselineNotice: 'Selected witness file exceeds the 256 KiB import limit.' };
-      renderOutputsOnly();
-      return;
-    }
-    file.text().then(text => {
-      const parsed = parseWitnessCaseJson(text);
-      if ('error' in parsed) {
-        state = { ...state, baselineNotice: parsed.error };
+    void handleFileImport(
+      target as HTMLInputElement,
+      'witness',
+      MAX_WITNESS_FILE_BYTES,
+      (_file, text) => {
+        const parsed = parseWitnessCaseJson(text);
+        if ('error' in parsed) {
+          state = { ...state, baselineNotice: parsed.error };
+          renderOutputsOnly();
+          return;
+        }
+        state = openWitnessCaseState(state, parsed.baseline, parsed.draft);
+        renderFull();
+        appEl!.querySelector<HTMLButtonElement>('[data-action="open-witness"]')?.focus({ preventScroll: true });
+      },
+      (_file, error) => {
+        state = { ...state, baselineNotice: error };
         renderOutputsOnly();
-        return;
-      }
-      state = openWitnessCaseState(state, parsed.baseline, parsed.draft);
-      renderFull();
-      appEl!.querySelector<HTMLButtonElement>('[data-action="open-witness"]')?.focus({ preventScroll: true });
-    }).catch(() => {
-      state = { ...state, baselineNotice: 'Could not read the selected witness file.' };
-      renderOutputsOnly();
-    });
+      },
+    );
   } else if (field === 'json-file') {
-    const file = (target as HTMLInputElement).files?.[0];
-    if (!file) return;
-    if (file.size > 262_144) {
-      state = { ...state, jsonError: 'Selected file exceeds the 256 KB import limit.' };
-      const { report, repair, comparison } = evaluateState(state);
-      renderModals(report, repair, comparison);
-      return;
-    }
-    file.text().then(text => {
-      if (isWitnessCaseEnvelope(text)) {
-        const witness = parseWitnessCaseJson(text);
-        if ('error' in witness) {
-          state = { ...state, jsonError: witness.error };
+    void handleFileImport(
+      target as HTMLInputElement,
+      'json',
+      262_144,
+      (_file, text) => {
+        if (isWitnessCaseEnvelope(text)) {
+          const witness = parseWitnessCaseJson(text);
+          if ('error' in witness) {
+            state = { ...state, jsonError: witness.error };
+            const { report, repair, comparison } = evaluateState(state);
+            renderModals(report, repair, comparison);
+            const area = appEl!.querySelector<HTMLTextAreaElement>('#json-pattern-input');
+            if (area) area.value = text;
+            return;
+          }
+          state = openWitnessCaseState(state, witness.baseline, witness.draft);
+          renderFull();
+          appEl!.querySelector<HTMLButtonElement>('[data-action="open-witness"]')?.focus({ preventScroll: true });
+          return;
+        }
+        const parsed = parsePatternJson(text);
+        if ('error' in parsed) {
+          state = { ...state, jsonError: parsed.error };
           const { report, repair, comparison } = evaluateState(state);
           renderModals(report, repair, comparison);
           const area = appEl!.querySelector<HTMLTextAreaElement>('#json-pattern-input');
           if (area) area.value = text;
           return;
         }
-        state = openWitnessCaseState(state, witness.baseline, witness.draft);
+        state = importPatternState(state, parsed.pattern);
         renderFull();
-        appEl!.querySelector<HTMLButtonElement>('[data-action="open-witness"]')?.focus({ preventScroll: true });
-        return;
-      }
-      const parsed = parsePatternJson(text);
-      if ('error' in parsed) {
-        state = { ...state, jsonError: parsed.error };
+      },
+      (_file, error) => {
+        state = { ...state, jsonError: error };
         const { report, repair, comparison } = evaluateState(state);
         renderModals(report, repair, comparison);
-        const area = appEl!.querySelector<HTMLTextAreaElement>('#json-pattern-input');
-        if (area) area.value = text;
-        return;
-      }
-      state = importPatternState(state, parsed.pattern);
-      renderFull();
-    }).catch(() => {
-      state = { ...state, jsonError: 'Could not read the selected file.' };
-      const { report, repair, comparison } = evaluateState(state);
-      renderModals(report, repair, comparison);
-    });
+      },
+    );
+  } else if (field === 'intent-file') {
+    void handleFileImport(
+      target as HTMLInputElement,
+      'intent',
+      MAX_INTENT_TEST_BYTES,
+      (file, text) => {
+        state = { ...state, pendingIntentPreview: evaluateCandidateIntentFile(file.name, text) };
+        renderOutputsOnly();
+        const focusBtn = appEl!.querySelector<HTMLButtonElement>('[data-action="confirm-load-intent"], [data-action="cancel-load-intent"]');
+        focusBtn?.focus({ preventScroll: true });
+      },
+      (file, error) => {
+        state = { ...state, pendingIntentPreview: { filename: file.name, status: 'error', error } };
+        renderOutputsOnly();
+        appEl!.querySelector<HTMLButtonElement>('[data-action="cancel-load-intent"]')?.focus({ preventScroll: true });
+      },
+    );
   }
 });
+
+async function handleFileImport(
+  input: HTMLInputElement,
+  channel: ImportChannel,
+  maxBytes: number,
+  onText: (file: File, text: string) => void,
+  onError: (file: File, error: string) => void,
+): Promise<void> {
+  const file = input.files?.[0];
+  if (!file) return;
+  const token = importGuard.begin(channel, state.draftEpoch);
+  try {
+    const read = await readBoundedUtf8File(file, maxBytes);
+    if (!importGuard.isCurrent(channel, token, state.draftEpoch)) return;
+    if ('error' in read) onError(file, read.error);
+    else onText(file, read.text);
+  } finally {
+    input.value = '';
+  }
+}
 
 function syncLineageOutputRange(): void {
   const rowSelect = appEl!.querySelector<HTMLSelectElement>('#lineage-row-select');
@@ -740,6 +795,7 @@ appEl.addEventListener('click', event => {
     state = moveRowState(state, Number(button.dataset.index), 1);
     renderFull();
   } else if (action === 'pin-baseline' || action === 'clear-baseline') {
+    importGuard.cancel('witness');
     state = action === 'pin-baseline' ? pinBaselineState(state) : clearBaselineState(state);
     renderOutputsOnly();
     const nextButton = state.baseline ? 'clear-baseline' : 'pin-baseline';
@@ -786,6 +842,47 @@ appEl.addEventListener('click', event => {
       { row, positions: [position], source: 'expected-missing' },
       `[data-action="select-missing-inc"][data-row="${row}"][data-position="${position}"]`,
     );
+  } else if (action === 'save-intent-test') {
+    const idx = Math.min(Math.max(0, state.activeRowIndex), Math.max(0, state.pattern.rows.length - 1));
+    const target = state.expectedIncreases[idx] ?? null;
+    const draftRaw = state.expectedIncreaseDraftRaw[idx];
+    const error = state.expectedIncreaseErrors[idx] ?? '';
+    const { report } = evaluateState(state);
+    if (!canSaveIntentTest(report.rows[idx], target, draftRaw, error, Boolean(report.stopped)) || !target) return;
+    const built = buildIntentTestEnvelope(state.pattern, idx + 1, target.positions);
+    if ('error' in built) {
+      state = { ...state, expectedIncreaseErrors: { ...state.expectedIncreaseErrors, [idx]: built.error } };
+      renderOutputsOnly();
+      return;
+    }
+    const blob = new Blob([built.json], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = buildIntentDownloadFilename(state.exampleId, idx + 1);
+    document.body.append(link);
+    link.click();
+    link.remove();
+    URL.revokeObjectURL(url);
+  } else if (action === 'confirm-load-intent') {
+    const preview = state.pendingIntentPreview;
+    if (!preview || preview.status !== 'ready') return;
+    const { status } = preview.result.outcome;
+    if (status !== 'match' && status !== 'mismatch') return;
+    importGuard.cancel('intent');
+    state = loadIntentTestState(state, preview.result.envelope);
+    renderFull();
+    appEl!.querySelector<HTMLInputElement>('#expected-inc-input')?.focus({ preventScroll: true });
+  } else if (action === 'cancel-load-intent') {
+    importGuard.cancel('intent');
+    state = { ...state, pendingIntentPreview: null };
+    renderOutputsOnly();
+    appEl!.querySelector<HTMLInputElement>('[data-field="intent-file"]')?.focus({ preventScroll: true });
+  } else if (action === 'load-mismatch-demo') {
+    importGuard.cancel('intent');
+    state = loadMismatchDemoState(state);
+    renderFull();
+    appEl!.querySelector<HTMLInputElement>('#expected-inc-input')?.focus({ preventScroll: true });
   } else if (action === 'clear-trace') {
     state = clearLineageState(state);
     renderOutputsOnly();

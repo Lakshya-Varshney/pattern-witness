@@ -641,8 +641,210 @@ try {
   await page.locator('[data-action="mobile-view"][data-view="edit"]').focus();
   await page.keyboard.press('Enter');
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+
+  // Phase C: Intent Test save/open, preview-before-load, explicit load, undo/redo, guided mismatch, invalid/unavailable preservation, async race, RTL, and 1440/390/320 layouts.
+  const { readFileSync } = await import('node:fs');
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await demo('judge-switch-2-7');
+  await tab('checks');
+  const saveIntentBtn = page.locator('[data-action="save-intent-test"]');
+  assert.equal(await saveIntentBtn.isDisabled(), true);
+  await expInput.fill('2, 7');
+  await expInput.press('Enter');
+  await page.locator('[data-expected-inc-status="match"]').waitFor();
+  assert.equal(await saveIntentBtn.isDisabled(), false);
+
+  // Editing the draft input without re-submitting must disable saving a stale target.
+  await expInput.fill('2, 6');
+  assert.equal(await saveIntentBtn.isDisabled(), true);
+  await expInput.fill('2, 7');
+  assert.equal(await saveIntentBtn.isDisabled(), false);
+
+  const [intentDownload] = await Promise.all([
+    page.waitForEvent('download'),
+    saveIntentBtn.click(),
+  ]);
+  const intentPath = await intentDownload.path();
+  assert.ok(intentPath, 'Expected downloaded intent test file path');
+
+  // Reopen in a fresh context with a zero-third-party-request guard, preview before load, explicit load, and single-step Undo/Redo.
+  const intentCtx = await browser.newContext({ viewport: { width: 1440, height: 900 }, serviceWorkers: 'block' });
+  const intentPage = await intentCtx.newPage();
+  const intentErrors = [];
+  await intentCtx.route('**/*', route => externalOrigin(route.request().url()) ? route.abort() : route.continue());
+  intentCtx.on('request', request => {
+    const origin = externalOrigin(request.url());
+    if (origin) intentErrors.push(`Unexpected browser request to ${origin}`);
+  });
+  intentCtx.on('requestfailed', request => intentErrors.push(`Failed browser request for ${new URL(request.url()).pathname}`));
+  intentPage.on('pageerror', error => intentErrors.push(error.message));
+  intentPage.on('console', message => {
+    if (message.type() === 'error') intentErrors.push(message.text());
+  });
+  await intentPage.goto(url);
+  await intentPage.locator('#example-select').selectOption('eight-stitch-rtl');
+  const priorRowText = await intentPage.locator('[data-field="row-text"][data-index="0"]').inputValue();
+  await intentPage.locator('#inspector-tab-compare').click();
+  await intentPage.locator('#baseline-slot').getByRole('button', { name: 'Pin baseline' }).click();
+  await intentPage.locator('#inspector-tab-checks').click();
+  await intentPage.locator('input[data-field="intent-file"]').setInputFiles(intentPath);
+  const matchPreview = intentPage.locator('[data-intent-preview="match"]');
+  await matchPreview.waitFor();
+  assert.match(await matchPreview.innerText(), /MATCH[\s\S]*Row 1[\s\S]*8 sts[\s\S]*2, 7/i);
+  assert.equal(await matchPreview.locator('[data-action="confirm-load-intent"]').count(), 1);
+  // Draft remains untouched until explicit Load.
+  assert.equal(await intentPage.locator('[data-field="row-text"][data-index="0"]').inputValue(), priorRowText);
+  await matchPreview.locator('[data-action="confirm-load-intent"]').click();
+  await intentPage.locator('[data-expected-inc-status="match"]').waitFor();
+  assert.equal(await intentPage.locator('[data-field="row-text"][data-index="0"]').inputValue(), 'sc inc 4sc inc sc');
+  assert.equal(await intentPage.locator('[data-intent-preview]').count(), 0);
+  // Pinned baseline was cleared on explicit load.
+  await intentPage.locator('#inspector-tab-compare').click();
+  await intentPage.locator('#baseline-slot').getByRole('button', { name: 'Pin baseline' }).waitFor();
+  await intentPage.locator('#inspector-tab-checks').click();
+  // Single-step Undo restores prior pattern, and Redo restores loaded intent test pattern (with reconfirm per rowIds history semantics).
+  await intentPage.getByRole('button', { name: 'Undo', exact: true }).click();
+  assert.equal(await intentPage.locator('[data-field="row-text"][data-index="0"]').inputValue(), priorRowText);
+  await intentPage.getByRole('button', { name: 'Redo', exact: true }).click();
+  assert.equal(await intentPage.locator('[data-field="row-text"][data-index="0"]').inputValue(), 'sc inc 4sc inc sc');
+  await intentPage.locator('[data-expected-inc-status="reconfirm"]').waitFor();
+  await intentPage.getByRole('button', { name: 'Reconfirm for Row 1', exact: true }).click();
+  await intentPage.locator('[data-expected-inc-status="match"]').waitFor();
+  assert.deepEqual(intentErrors, []);
+  await intentCtx.close();
+  console.log('PASS: Intent Test download reopens in fresh context with preview-before-load, explicit load, baseline clear, and undo/redo');
+
+  // Guided same-count mismatch action (Try 2, 7 -> 3, 6 mismatch).
+  await page.locator('[data-action="load-mismatch-demo"]').click();
+  assert.equal(await rowText.inputValue(), '2sc inc 2sc inc 2sc');
+  await check(1, 'count', 'pass');
+  await check(1, 'mirror', 'pass');
+  await page.locator('[data-expected-inc-status="mismatch"]').waitFor();
+  await page.locator('[data-action="select-cell"][data-row="1"][data-positions="3"].expected-chip-unexpected').click();
+  await page.locator('[data-diagram-row="1"] .fabric-cell.highlighted[data-positions="3"][data-instruction="3"]').waitFor();
+  assert.equal(await page.locator('[data-diagram-row="1"] .token-chip.highlighted').innerText(), 'inc');
+  await page.locator('[data-action="select-missing-inc"][data-row="1"][data-position="2"]').click();
+  await page.locator('[data-diagram-row="1"] .fabric-cell.missing-highlight[data-positions="2"]').waitFor();
+  assert.equal(await page.locator('[data-diagram-row="1"] .token-chip.highlighted').count(), 0);
+  console.log('PASS: guided same-count mismatch demo links ! #3 (inc) to written inc and ? #2 to physical stitch only');
+
+  // Open invalid intent JSON, invalid UTF-8 bytes, and unavailable fixture while preserving edited draft + pinned baseline.
+  await tab('compare');
+  await baseline.getByRole('button', { name: 'Pin baseline' }).click();
+  await rowText.fill('sc inc 4sc inc sc');
+  await tab('checks');
+  const intentInput = page.locator('input[data-field="intent-file"]');
+
+  await intentInput.setInputFiles({ name: 'bad-intent.json', mimeType: 'application/json', buffer: Buffer.from('{bad') });
+  const badPreview = page.locator('[data-intent-preview="error"]');
+  await badPreview.waitFor();
+  assert.equal(await badPreview.locator('[data-action="confirm-load-intent"]').count(), 0);
+  await badPreview.locator('[data-action="cancel-load-intent"]').click();
+  assert.equal(await page.locator('[data-intent-preview]').count(), 0);
+  assert.equal(await intentInput.evaluate(el => el === document.activeElement), true);
+  assert.equal(await rowText.inputValue(), 'sc inc 4sc inc sc');
+  assert.equal(await baseline.locator('[data-baseline-status="compared"]').count(), 1);
+
+  await intentInput.setInputFiles({ name: 'bad-utf8.json', mimeType: 'application/json', buffer: Buffer.from([0xff, 0xfe]) });
+  const utf8Preview = page.locator('[data-intent-preview="error"]');
+  await utf8Preview.waitFor();
+  assert.match(await utf8Preview.innerText(), /not valid UTF-8/i);
+  assert.equal(await utf8Preview.locator('[data-action="confirm-load-intent"]').count(), 0);
+  await utf8Preview.locator('[data-action="cancel-load-intent"]').click();
+  assert.equal(await intentInput.evaluate(el => el === document.activeElement), true);
+
+  const unavailableBytes = readFileSync(new URL('../examples/intent-test-unavailable-inc3.json', import.meta.url));
+  await intentInput.setInputFiles({ name: 'intent-test-unavailable-inc3.json', mimeType: 'application/json', buffer: unavailableBytes });
+  const unavailPreview = page.locator('[data-intent-preview="unavailable"]');
+  await unavailPreview.waitFor();
+  assert.match(await unavailPreview.innerText(), /inc3/i);
+  assert.equal(await unavailPreview.locator('[data-action="confirm-load-intent"]').count(), 0);
+  await unavailPreview.locator('[data-action="cancel-load-intent"]').click();
+  assert.equal(await intentInput.evaluate(el => el === document.activeElement), true);
+  assert.equal(await rowText.inputValue(), 'sc inc 4sc inc sc');
+  assert.equal(await baseline.locator('[data-baseline-status="compared"]').count(), 1);
+  console.log('PASS: invalid JSON, invalid UTF-8 bytes, and unavailable intent test refuse Load and preserve draft/baseline + focus');
+
+  // Deterministic delayed async race: File A delayed -> File B supersedes, then File A delayed -> draft edit supersedes.
+  const validMatchRaw = readFileSync(new URL('../examples/intent-test-2-and-7.json', import.meta.url), 'utf8');
+  await page.evaluate(() => {
+    const orig = globalThis.File.prototype.arrayBuffer;
+    globalThis.__origArrayBuffer = orig;
+    globalThis.__delayedResolvers = [];
+    globalThis.File.prototype.arrayBuffer = function patchedArrayBuffer() {
+      if (this.name === 'delayed-a.json') {
+        const self = this;
+        return new globalThis.Promise(resolve => {
+          globalThis.__delayedResolvers.push(() => orig.call(self).then(resolve));
+        });
+      }
+      return orig.call(this);
+    };
+  });
+  try {
+    await intentInput.setInputFiles({ name: 'delayed-a.json', mimeType: 'application/json', buffer: Buffer.from('{bad') });
+    await intentInput.setInputFiles({ name: 'fast-b.json', mimeType: 'application/json', buffer: Buffer.from(validMatchRaw) });
+    await page.locator('[data-intent-preview="match"]').waitFor();
+    assert.match(await page.locator('[data-intent-preview="match"]').innerText(), /fast-b\.json/);
+    await page.evaluate(async () => {
+      const fn = globalThis.__delayedResolvers.shift();
+      if (fn) await fn();
+    });
+    assert.equal(await page.locator('[data-intent-preview="match"]').count(), 1);
+    assert.match(await page.locator('[data-intent-preview="match"]').innerText(), /fast-b\.json/);
+    await page.locator('[data-action="cancel-load-intent"]').click();
+
+    await intentInput.setInputFiles({ name: 'delayed-a.json', mimeType: 'application/json', buffer: Buffer.from(validMatchRaw) });
+    await rowText.fill('2sc inc 2sc inc 2sc');
+    await page.evaluate(async () => {
+      const fn = globalThis.__delayedResolvers.shift();
+      if (fn) await fn();
+    });
+    assert.equal(await page.locator('[data-intent-preview]').count(), 0);
+    assert.equal(await rowText.inputValue(), '2sc inc 2sc inc 2sc');
+  } finally {
+    await page.evaluate(() => {
+      if (globalThis.__origArrayBuffer) {
+        globalThis.File.prototype.arrayBuffer = globalThis.__origArrayBuffer;
+        delete globalThis.__origArrayBuffer;
+        delete globalThis.__delayedResolvers;
+      }
+    });
+  }
+  console.log('PASS: deterministic delayed File A async race does not overwrite File B or edited draft');
+
+  // RTL [2, 6] intent test reopen -> matches physical [2, 6].
+  const rtlIntent = {
+    format: 'pattern-witness-intent-test',
+    version: 1,
+    pattern: {
+      width: '8',
+      marker: '4',
+      direction: 'rtl',
+      confirmTurning: true,
+      rows: [{ text: '2sc inc 3sc inc sc', expected: '10', replacement: '', mirror: false, edge: false, edgeDec: false, singleEdge: 'none', setup: 'uncounted' }],
+    },
+    target: { row: 1, inputWidth: 8, increases: [2, 6] },
+  };
+  await intentInput.setInputFiles({ name: 'rtl-2-6.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(rtlIntent)) });
+  await page.locator('[data-intent-preview="match"] [data-action="confirm-load-intent"]').click();
+  await page.locator('[data-expected-inc-status="match"]').waitFor();
+  assert.equal(await page.locator('[data-observed-list]').innerText(), '2, 6');
+
+  // Check 1440x900, 390x844, and 320x844 zero horizontal overflow while intent UI + preview is visible.
+  await intentInput.setInputFiles({ name: 'rtl-2-6.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(rtlIntent)) });
+  await page.locator('[data-intent-preview="match"]').waitFor();
+  for (const vp of [{ width: 1440, height: 900 }, { width: 390, height: 844 }, { width: 320, height: 844 }]) {
+    await page.setViewportSize(vp);
+    assert.equal(
+      await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth),
+      true,
+      `Expected no horizontal overflow at ${vp.width}x${vp.height} with intent UI/preview visible`,
+    );
+  }
+  await page.setViewportSize({ width: 1440, height: 1000 });
   assert.deepEqual(errors, []);
-  console.log(`PASS: invalid inputs, mobile Inspect/Edit/Compare (390px & 320px), and subpath hosting in Chromium ${browser.version()}`);
+  console.log(`PASS: invalid inputs, mobile Inspect/Edit/Compare (390px & 320px), Phase C intent flows, and subpath hosting in Chromium ${browser.version()}`);
 } finally {
   await browser?.close();
   server.httpServer.close();

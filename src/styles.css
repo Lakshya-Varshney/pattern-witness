@@ -2455,6 +2455,114 @@ input.mono {
   font-family: var(--font-sans);
 }
 
+.intent-test-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px dashed var(--border);
+}
+
+.intent-test-actions .btn {
+  max-width: 100%;
+  white-space: normal;
+  text-align: center;
+}
+
+.intent-preview-card {
+  margin-top: 8px;
+  padding: 9px 10px;
+  border: 1.5px solid var(--border-control);
+  border-radius: 7px;
+  background: var(--surface-side);
+  min-width: 0;
+  overflow-wrap: break-word;
+}
+
+.intent-preview-error {
+  border-color: #e5b3b3;
+  background: var(--fail-bg);
+}
+
+.intent-preview-unavailable {
+  border-style: dashed;
+  border-color: var(--warn-border);
+  background: var(--warn-bg);
+}
+
+.intent-preview-head {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 6px;
+}
+
+.intent-preview-file {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.intent-preview-meta {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(84px, 1fr));
+  gap: 6px 8px;
+  margin: 0 0 6px;
+  font-size: 12px;
+}
+
+.intent-preview-meta dt {
+  font-size: 10.5px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+  color: var(--ink-muted);
+}
+
+.intent-preview-meta dd {
+  margin: 1px 0 0;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+
+.intent-preview-msg {
+  margin: 0 0 4px;
+  font-size: 12px;
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+
+.intent-preview-error .intent-preview-msg {
+  color: var(--fail);
+  font-weight: 600;
+}
+
+.intent-preview-rule-note {
+  margin: 0 0 8px;
+  font-size: 11.5px;
+  color: var(--ink-muted);
+  overflow-wrap: anywhere;
+}
+
+.intent-preview-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+}
+
+@media (max-width: 420px) {
+  .expected-inc-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
 .aligned-ruler-wrap {
   margin: 10px 0 6px;
   padding: 9px 10px;
