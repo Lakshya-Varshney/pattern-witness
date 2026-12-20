@@ -29,6 +29,15 @@ try {
     if (await tourBtn.getAttribute('aria-expanded') !== 'true') await tourBtn.click();
     await page.locator(`[data-action="jump-example"][data-example-id="${id}"]`).click();
   };
+  const assertRevealedInStrip = async cell => {
+    const revealed = await cell.evaluate(el => {
+      const strip = el.closest('.diagram-scroll');
+      const { left, right } = el.getBoundingClientRect();
+      const stripLeft = strip.getBoundingClientRect().left + strip.clientLeft;
+      return left >= stripLeft - 1 && right <= stripLeft + strip.clientWidth + 1;
+    });
+    assert.equal(revealed, true, 'Inspect should reveal the highlighted stitch without a horizontal swipe');
+  };
   // Verify opt-in Judge tour starts collapsed and chart is visible immediately.
   assert.equal(await page.locator('[data-action="toggle-tour"]').getAttribute('aria-expanded'), 'false');
   await page.locator('#chart-slot .chart-stage [data-diagram-row="1"]').waitFor();
@@ -961,9 +970,13 @@ try {
   assert.match(await altSlot.locator('[data-action="select-alternative"][data-positions="4,5"]').innerText(), /Marker consumed/i);
   await altSlot.locator('[data-action="select-alternative"][data-positions="3,6"]').click();
   assert.match(await altSlot.locator('[data-alt-replay-status="regression"]').innerText(), /Row counts:\s*10, 9[\s\S]*origin:\s*foundation gap 6[\s\S]*Gap 7 → 8/i);
-  await altSlot.locator('[data-action="inspect-alt-consequence"]').click();
+  await page.setViewportSize({ width: 320, height: 844 });
+  const inspectAlt = altSlot.locator('[data-action="inspect-alt-consequence"]');
+  await inspectAlt.press('Enter');
   const candDownstream = page.locator('#chart-slot [data-alt-downstream-row="2"]');
-  await candDownstream.waitFor();
+  await assertRevealedInStrip(candDownstream.locator('.fabric-cell.highlighted[data-positions="8,9"]'));
+  assert.equal(await inspectAlt.evaluate(el => el === document.activeElement), true);
+  await page.setViewportSize({ width: 1440, height: 1000 });
   assert.match(await candDownstream.innerText(), /token dec \(instr #2\), physical 8–9/i);
   // Clicking inside the read-only candidate downstream chart must not mutate the editor or active row.
   await candDownstream.locator('.fabric-cell[data-positions="8,9"]').click();
@@ -1024,6 +1037,10 @@ try {
   assert.equal(await rowText.inputValue(), 'sc inc 4sc inc sc');
   const chMs = Date.now() - chStart;
   await page.setViewportSize({ width: 320, height: 844 });
+  const inspectChallenge = chPanel.locator('[data-challenge-outcome="3,6"] [data-action="challenge-inspect-pair"]');
+  await inspectChallenge.press('Enter');
+  await assertRevealedInStrip(page.locator('#chart-slot [data-alt-downstream-row="2"] .fabric-cell.highlighted[data-positions="8,9"]'));
+  assert.equal(await inspectChallenge.evaluate(el => el === document.activeElement), true);
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true, 'Challenge panel should fit 320px');
   await page.setViewportSize({ width: 1440, height: 1000 });
   await rowText.fill('dc');

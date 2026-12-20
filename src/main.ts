@@ -304,6 +304,7 @@ function renderOutputsOnly(): void {
       [],
       altPreview,
     );
+    revealAlternativeConsequence(chartSlot);
   }
   if (challengeSlot) {
     challengeSlot.innerHTML = renderMarkerChallengeHtml(
@@ -742,6 +743,19 @@ function runReplacementPreview(): void {
   focusTarget?.focus({ preventScroll: true });
 }
 
+function revealFabricCell(cell: HTMLElement | null | undefined): void {
+  const strip = cell?.closest<HTMLElement>('.diagram-scroll');
+  if (!cell || !strip) return;
+  const left = cell.getBoundingClientRect().left - strip.getBoundingClientRect().left - strip.clientLeft;
+  if (left < 0 || left + cell.offsetWidth > strip.clientWidth) {
+    strip.scrollLeft += left - (strip.clientWidth - cell.offsetWidth) / 2;
+  }
+}
+
+function revealAlternativeConsequence(chart: HTMLElement): void {
+  revealFabricCell(chart.querySelector<HTMLElement>('[data-alt-downstream-row] .fabric-cell.highlighted'));
+}
+
 function inspectStitch(selection: Selection, originSelector: string): void {
   const chart = appEl!.querySelector<HTMLElement>('#chart-slot');
   const revealChart = state.mobileView === 'compare' && chart?.getClientRects().length === 0;
@@ -757,13 +771,7 @@ function inspectStitch(selection: Selection, originSelector: string): void {
 
   const highlight = selection.source === 'expected-missing' ? 'missing-highlight' : 'highlighted';
   const cell = chart?.querySelector<HTMLElement>(`[data-diagram-row="${selection.row}"] .fabric-cell.${highlight}`);
-  const strip = cell?.closest<HTMLElement>('.diagram-scroll');
-  if (cell && strip) {
-    const left = cell.getBoundingClientRect().left - strip.getBoundingClientRect().left;
-    if (left < 0 || left + cell.offsetWidth > strip.clientWidth) {
-      strip.scrollLeft += left - (strip.clientWidth - cell.offsetWidth) / 2;
-    }
-  }
+  revealFabricCell(cell);
   if (revealChart) {
     (cell ?? chart)?.focus();
   } else {
@@ -1068,6 +1076,7 @@ appEl.addEventListener('click', event => {
       state.pattern, report, state.activeRowIndex, state.selection, repair, lineage, [],
       { row: 1, alternative, replay, consequenceFocused: replay.status === 'regression', standalone: true },
     );
+    revealAlternativeConsequence(chartSlot);
   } else if (action === 'challenge-download-witness') {
     const altIndex = Number(button.dataset.altIndex);
     const { pattern: challengePattern, replays } = evaluateMarkerChallenge();
