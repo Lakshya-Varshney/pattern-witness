@@ -1,11 +1,12 @@
 import { spawnSync } from 'node:child_process';
+import fs from 'node:fs';
 import { tmpdir } from 'node:os';
-import { resolve } from 'node:path';
+import path, { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 
 const cli = resolve('scripts/check.mjs');
 
-function run(args: string[], input?: string) {
+function run(args: string[], input?: string | Buffer) {
   const result = spawnSync(process.execPath, [cli, ...args], { cwd: tmpdir(), encoding: 'utf8', input });
   if (result.error) throw result.error;
   return result;
@@ -96,5 +97,126 @@ describe('terminal checker', () => {
 
     expect(result.status, result.stderr).toBe(0);
     expect(JSON.parse(result.stdout)).toMatchObject({ comparison: { rows: [{ number: 8, edited: true }] } });
+  });
+
+  it('replays intent test files and stdin with exit 0, 1, and 2 semantics and strict byte/flag checks', () => {
+    const matchPath = resolve('examples/intent-test-2-and-7.json');
+    const mismatchPath = resolve('examples/intent-test-mismatch-3-6.json');
+    const unavailPath = resolve('examples/intent-test-unavailable-inc3.json');
+    const invalidPath = resolve('examples/intent-test-invalid-duplicate-key.json');
+    const matchRaw = fs.readFileSync(matchPath, 'utf8');
+    const mismatchRaw = fs.readFileSync(mismatchPath, 'utf8');
+
+    // File + --intent, file + auto-detect, stdin + --intent --json -> exit 0.
+    const matchFile = run([matchPath, '--intent']);
+    expect(matchFile.status, matchFile.stderr).toBe(0);
+    expect(matchFile.stdout).toContain('Intent status: MATCH');
+
+    const matchAuto = run([matchPath]);
+    expect(matchAuto.status, matchAuto.stderr).toBe(0);
+    expect(matchAuto.stdout).toContain('Intent status: MATCH');
+
+    const matchStdinJson = run(['-', '--intent', '--json'], matchRaw);
+    expect(matchStdinJson.status, matchStdinJson.stderr).toBe(0);
+    expect(JSON.parse(matchStdinJson.stdout)).toMatchObject({
+      format: 'pattern-witness-intent-test',
+      version: 1,
+      target: { row: 1, inputWidth: 8, increases: [2, 7] },
+      outcome: { status: 'match', hasOtherFindings: false },
+    });
+
+    // Mismatch (count & mirror pass) -> exit 1 (file, stdin, auto-detect, --json).
+    const mismatchFile = run([mismatchPath, '--intent']);
+    expect(mismatchFile.status, mismatchFile.stderr).toBe(1);
+    expect(mismatchFile.stdout).toContain('Intent status: MISMATCH');
+    expect(mismatchFile.stdout).toContain('Missing physical positions: 2, 7');
+    expect(mismatchFile.stdout).toContain('#3 (inc, instr #3), #6 (inc, instr #6)');
+
+    const mismatchAutoJson = run(['-', '--json'], mismatchRaw);
+    expect(mismatchAutoJson.status, mismatchAutoJson.stderr).toBe(1);
+    expect(JSON.parse(mismatchAutoJson.stdout)).toMatchObject({
+      outcome: {
+        status: 'mismatch',
+        hasOtherFindings: false,
+        comparison: { missing: [2, 7] },
+        unexpectedRefs: [
+          { position: 3, instruction: 3, token: 'inc' },
+          { position: 6, instruction: 6, token: 'inc' },
+        ],
+      },
+    });
+
+    // Target match + other checker finding (edge=fail) -> exit 1.
+    const matchWithFinding = JSON.parse(matchRaw) as {
+      format: string;
+      version: number;
+      pattern: { rows: Array<Record<string, unknown>> };
+      target: unknown;
+    };
+    matchWithFinding.pattern.rows[0].edge = true;
+    const findingRes = run(['-', '--intent', '--json'], JSON.stringify(matchWithFinding));
+    expect(findingRes.status, findingRes.stderr).toBe(1);
+    expect(JSON.parse(findingRes.stdout)).toMatchObject({
+      outcome: { status: 'match', hasOtherFindings: true },
+    });
+
+    // Unavailable replay -> exit 2 with machine-readable JSON stdout under --json.
+    const unavailJson = run([unavailPath, '--intent', '--json']);
+    expect(unavailJson.status, unavailJson.stderr).toBe(2);
+    expect(JSON.parse(unavailJson.stdout)).toMatchObject({
+      outcome: { status: 'unavailable', code: 'unsupported-op', row: 1, unsupportedStitch: 'inc3' },
+    });
+
+    // Invalid schema / malformed syntax / bad UTF-8 / BOM / oversize -> exit 2, empty stdout under --json.
+    for (const [args, input, errSub] of [
+      [[invalidPath, '--intent', '--json'], undefined, 'Duplicate JSON field'],
+      [['-', '--intent', '--json'], '{bad', 'Invalid intent test JSON'],
+      [['-', '--intent', '--json'], Buffer.from([0x7b, 0xff, 0x7d]), 'Failed to read input'],
+      [['-', '--intent', '--json'], Buffer.concat([Buffer.from([0xef, 0xbb, 0xbf]), Buffer.from(matchRaw, 'utf8')]), 'BOM'],
+      [['-', '--intent', '--json'], Buffer.alloc(256 * 1024 + 1, 0x20), '256 KiB'],
+    ] as const) {
+      const res = run([...args], input);
+      expect(res.status).toBe(2);
+      expect(res.stdout).toBe('');
+      expect(res.stderr).toContain(errSub);
+    }
+
+    // Oversize file input (> 256 KiB) -> exit 2, empty stdout under --json.
+    const tempDir = fs.mkdtempSync(path.join(tmpdir(), 'pw-cli-intent-'));
+    try {
+      const bigFile = path.join(tempDir, 'oversize.json');
+      fs.writeFileSync(bigFile, Buffer.alloc(256 * 1024 + 1, 0x20));
+      const bigFileRes = run([bigFile, '--intent', '--json']);
+      expect(bigFileRes.status).toBe(2);
+      expect(bigFileRes.stdout).toBe('');
+      expect(bigFileRes.stderr).toContain('256 KiB');
+    } finally {
+      fs.rmSync(tempDir, { recursive: true, force: true });
+    }
+
+    // Conflicting flags -> exit 2, empty stdout under --json.
+    for (const [flags, errSub] of [
+      [['--intent', '--witness', '--json'], 'cannot be combined'],
+      [['--intent', '--repair', '--json'], 'cannot be combined'],
+      [['--intent', '--repair', '--row', '1', '--json'], 'cannot be combined'],
+      [['--intent', '--repair', '--preserve', 'left', '--json'], 'cannot be combined'],
+      [['--intent', '--row', '1', '--json'], '--row and --preserve require --repair'],
+      [['--intent', '--preserve', 'left', '--json'], '--row and --preserve require --repair'],
+    ] as const) {
+      const res = run([matchPath, ...flags]);
+      expect(res.status).toBe(2);
+      expect(res.stdout).toBe('');
+      expect(res.stderr).toContain(errSub);
+    }
+
+    const witnessRejectsIntent = run(['-', '--witness', '--json'], matchRaw);
+    expect(witnessRejectsIntent.status).toBe(2);
+    expect(witnessRejectsIntent.stdout).toBe('');
+    expect(witnessRejectsIntent.stderr).toContain('Unrecognized witness field "pattern"');
+
+    const repairRejectsIntent = run(['-', '--repair', '--json'], matchRaw);
+    expect(repairRejectsIntent.status).toBe(2);
+    expect(repairRejectsIntent.stdout).toBe('');
+    expect(repairRejectsIntent.stderr).toContain('Intent test files do not support --repair');
   });
 });

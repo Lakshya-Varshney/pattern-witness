@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { checkPattern } from '../src/core/check';
+import { evaluateIntentTestJson, parseIntentTestJson } from '../src/core/intent-test';
 import { MAX_PATTERN_JSON_CHARS, decodePatternHash, encodePatternHash, formatPlainReport, parsePatternJson, serializePatternJson } from '../src/core/io';
 import { EXAMPLES } from '../src/core/examples';
 import {
@@ -221,13 +222,38 @@ describe('pure UI state controller', () => {
     expect(encodePatternHash(pattern)).toEqual({ error: 'This pattern exceeds the share-link size limit. Use JSON to share it.' });
   });
 
-  it('validates every JSON sample file in examples/ through parsePatternJson and checkPattern', () => {
+  it('validates every JSON sample file in examples/ through its format-specific parser and checker', () => {
     const dir = path.resolve(process.cwd(), 'examples');
     const files = fs.readdirSync(dir).filter(name => name.endsWith('.json'));
-    expect(files.length).toBeGreaterThanOrEqual(5);
+    expect(files.length).toBeGreaterThanOrEqual(9);
+
+    const expectedIntentOutcomes: Record<string, 'match' | 'mismatch' | 'unavailable' | 'error'> = {
+      'intent-test-2-and-7.json': 'match',
+      'intent-test-mismatch-3-6.json': 'mismatch',
+      'intent-test-unavailable-inc3.json': 'unavailable',
+      'intent-test-invalid-duplicate-key.json': 'error',
+    };
 
     for (const file of files) {
       const raw = fs.readFileSync(path.join(dir, file), 'utf8');
+      if (file.startsWith('intent-test-')) {
+        const expectedOutcome = expectedIntentOutcomes[file];
+        expect(expectedOutcome, `Missing expected outcome entry for examples/${file}`).toBeDefined();
+        const parsed = parseIntentTestJson(raw);
+        const evaluated = evaluateIntentTestJson(raw);
+        if (expectedOutcome === 'error') {
+          expect('error' in parsed, `Expected parse error for examples/${file}`).toBe(true);
+          expect('error' in evaluated, `Expected evaluate error for examples/${file}`).toBe(true);
+        } else {
+          expect('intentTest' in parsed, `Failed to parse examples/${file}`).toBe(true);
+          expect('result' in evaluated, `Failed to evaluate examples/${file}`).toBe(true);
+          if ('result' in evaluated) {
+            expect(evaluated.result.outcome.status, `Unexpected outcome for examples/${file}`).toBe(expectedOutcome);
+          }
+        }
+        continue;
+      }
+
       const parsed = parsePatternJson(raw);
       expect('pattern' in parsed, `Failed to parse examples/${file}`).toBe(true);
       if ('pattern' in parsed) {

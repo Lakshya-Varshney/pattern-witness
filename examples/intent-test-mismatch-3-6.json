@@ -1,0 +1,27 @@
+{
+  "format": "pattern-witness-intent-test",
+  "version": 1,
+  "pattern": {
+    "width": "8",
+    "marker": "4",
+    "direction": "ltr",
+    "confirmTurning": true,
+    "rows": [
+      {
+        "text": "2sc inc 2sc inc 2sc",
+        "expected": "10",
+        "replacement": "",
+        "mirror": true,
+        "edge": false,
+        "edgeDec": false,
+        "singleEdge": "none",
+        "setup": "uncounted"
+      }
+    ]
+  },
+  "target": {
+    "row": 1,
+    "inputWidth": 8,
+    "increases": [2, 7]
+  }
+}

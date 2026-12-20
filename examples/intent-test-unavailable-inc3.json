@@ -1,0 +1,27 @@
+{
+  "format": "pattern-witness-intent-test",
+  "version": 1,
+  "pattern": {
+    "width": "4",
+    "marker": "",
+    "direction": "ltr",
+    "confirmTurning": true,
+    "rows": [
+      {
+        "text": "inc3 3sc",
+        "expected": "6",
+        "replacement": "",
+        "mirror": false,
+        "edge": false,
+        "edgeDec": false,
+        "singleEdge": "none",
+        "setup": "uncounted"
+      }
+    ]
+  },
+  "target": {
+    "row": 1,
+    "inputWidth": 4,
+    "increases": [1]
+  }
+}

@@ -1,5 +1,5 @@
 // CLI runner sharing the DOM-independent checker.
-// Usage: node scripts/check.mjs <pattern-or-witness.json | -> [--witness] [--repair] [--row <1-based>] [--preserve left|right] [--json]
+// Usage: node scripts/check.mjs <pattern-or-witness-or-intent.json | -> [--witness | --intent] [--repair] [--row <1-based>] [--preserve left|right] [--json]
 
 import fs from 'node:fs';
 import path from 'node:path';
@@ -8,6 +8,7 @@ import { build } from 'esbuild';
 const args = process.argv.slice(2);
 let fileArg = '';
 let wantWitness = false;
+let wantIntent = false;
 let wantRepair = false;
 let wantJson = false;
 let rowArg = '';
@@ -18,6 +19,7 @@ let hasPreserveFlag = false;
 for (let i = 0; i < args.length; i++) {
   const arg = args[i];
   if (arg === '--witness') wantWitness = true;
+  else if (arg === '--intent') wantIntent = true;
   else if (arg === '--repair') wantRepair = true;
   else if (arg === '--json') wantJson = true;
   else if (arg === '--row') {
@@ -35,7 +37,7 @@ for (let i = 0; i < args.length; i++) {
     hasPreserveFlag = true;
     preserve = args[++i];
   } else if (arg === '-h' || arg === '--help') {
-    console.log('Usage: node scripts/check.mjs <pattern-or-witness.json | -> [--witness] [--repair] [--row N] [--preserve left|right] [--json]');
+    console.log('Usage: node scripts/check.mjs <pattern-or-witness-or-intent.json | -> [--witness | --intent] [--repair] [--row N] [--preserve left|right] [--json]');
     process.exit(0);
   } else if (!arg.startsWith('-') || arg === '-') {
     if (fileArg) {
@@ -61,8 +63,16 @@ if ((hasRowFlag || hasPreserveFlag) && !wantRepair) {
   console.error('--row and --preserve require --repair.');
   process.exit(2);
 }
+if (wantWitness && wantIntent) {
+  console.error('--intent cannot be combined with --witness.');
+  process.exit(2);
+}
 if (wantWitness && (wantRepair || hasRowFlag || hasPreserveFlag)) {
   console.error('--witness cannot be combined with --repair, --row, or --preserve.');
+  process.exit(2);
+}
+if (wantIntent && (wantRepair || hasRowFlag || hasPreserveFlag)) {
+  console.error('--intent cannot be combined with --repair, --row, or --preserve.');
   process.exit(2);
 }
 if (hasRowFlag && (!/^[1-9][0-9]*$/.test(rowArg) || !Number.isSafeInteger(Number(rowArg)))) {
@@ -78,6 +88,13 @@ const bundled = await build({
       export { formatPlainReport, parsePatternJson, MAX_PATTERN_JSON_CHARS } from './src/core/io.ts';
       export { suggestRepair } from './src/core/repair.ts';
       export { formatWitnessReport, isWitnessCaseEnvelope, parseWitnessCaseJson, MAX_WITNESS_FILE_BYTES } from './src/core/witness-file.ts';
+      export {
+        evaluateIntentTestJson,
+        formatIntentTestReport,
+        isIntentTestEnvelope,
+        MAX_INTENT_TEST_BYTES,
+        MAX_INTENT_TEST_CHARS,
+      } from './src/core/intent-test.ts';
     `,
     resolveDir: path.resolve(import.meta.dirname, '..'),
     loader: 'ts',
@@ -97,13 +114,19 @@ try {
   const stream = fileArg === '-' ? process.stdin : fs.createReadStream(fileArg);
   const chunks = [];
   let size = 0;
+  const maxBytes = wantIntent ? core.MAX_INTENT_TEST_BYTES : core.MAX_PATTERN_JSON_CHARS * 3;
   for await (const chunk of stream) {
     size += chunk.length;
     // A UTF-16 code unit takes at most three UTF-8 bytes in valid input.
-    if (size > core.MAX_PATTERN_JSON_CHARS * 3) throw new Error('JSON input exceeds the maximum size.');
+    if (size > maxBytes) {
+      throw new Error(wantIntent ? 'Intent test input exceeds the maximum size (256 KiB).' : 'JSON input exceeds the maximum size.');
+    }
     chunks.push(chunk);
   }
-  raw = new TextDecoder('utf-8', { fatal: true }).decode(Buffer.concat(chunks));
+  const decoder = wantIntent
+    ? new TextDecoder('utf-8', { fatal: true, ignoreBOM: true })
+    : new TextDecoder('utf-8', { fatal: true });
+  raw = decoder.decode(Buffer.concat(chunks));
 } catch (err) {
   console.error(`Failed to read input: ${err instanceof Error ? err.message : String(err)}`);
   process.exit(2);
@@ -134,6 +157,41 @@ function runWitness(raw) {
     console.log(core.formatWitnessReport(witness.baseline.pattern, witness.draft, witness.report, witness.comparison));
   }
   return witness.comparison.status === 'compared' && witness.comparison.firstRegression ? 1 : 0;
+}
+
+function runIntent(raw) {
+  if (wantRepair || hasRowFlag || hasPreserveFlag) {
+    console.error('Intent test files do not support --repair, --row, or --preserve.');
+    return 2;
+  }
+  if (Buffer.byteLength(raw, 'utf8') > core.MAX_INTENT_TEST_BYTES) {
+    console.error('Intent test file exceeds the 256 KiB limit.');
+    return 2;
+  }
+  if (raw.length > core.MAX_INTENT_TEST_CHARS) {
+    console.error(`Intent test input exceeds the ${core.MAX_INTENT_TEST_CHARS.toLocaleString('en-US')}-character limit.`);
+    return 2;
+  }
+  const evaluated = core.evaluateIntentTestJson(raw);
+  if ('error' in evaluated) {
+    console.error(`Invalid intent test JSON: ${evaluated.error}`);
+    return 2;
+  }
+  const { envelope, outcome, report } = evaluated.result;
+  if (wantJson) {
+    console.log(JSON.stringify({
+      format: envelope.format,
+      version: envelope.version,
+      target: envelope.target,
+      outcome,
+      report,
+    }, null, 2));
+  } else {
+    console.log(core.formatIntentTestReport(evaluated.result));
+  }
+  if (outcome.status === 'unavailable') return 2;
+  if (outcome.status === 'mismatch' || outcome.hasOtherFindings) return 1;
+  return 0;
 }
 
 function runPattern(raw) {
@@ -176,4 +234,12 @@ function runPattern(raw) {
   return report.stopped ? 2 : report.rows.some(row => row.findings.length > 0) ? 1 : 0;
 }
 
-process.exitCode = wantWitness || core.isWitnessCaseEnvelope(raw) ? runWitness(raw) : runPattern(raw);
+if (wantIntent) {
+  process.exitCode = runIntent(raw);
+} else if (wantWitness || core.isWitnessCaseEnvelope(raw)) {
+  process.exitCode = runWitness(raw);
+} else if (core.isIntentTestEnvelope(raw)) {
+  process.exitCode = runIntent(raw);
+} else {
+  process.exitCode = runPattern(raw);
+}
