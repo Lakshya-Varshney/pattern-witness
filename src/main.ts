@@ -4,7 +4,7 @@ import { decodePatternHash, encodePatternHash, formatPlainReport, isValidSide, p
 import type { Direction, Setup } from './core/model';
 import { renderBalanceAuditHtml } from './ui/balance';
 import { renderBaselineHtml } from './ui/baseline';
-import { renderChartStageHtml } from './ui/chart';
+import { renderChartStageHtml, type ChartAlternativePreview } from './ui/chart';
 import type { Selection } from './ui/diagram';
 import { renderEditorHtml, renderRowNavListHtml } from './ui/editor';
 import { esc } from './ui/escape';
@@ -13,6 +13,7 @@ import { ImportGuard, readBoundedUtf8File, type ImportChannel } from './ui/file-
 import { buildIntentDownloadFilename, canSaveIntentTest, evaluateCandidateIntentFile } from './ui/intent-test';
 import { renderLineageHtml } from './ui/lineage';
 import { renderMarkerJourneyHtml } from './ui/marker-journey';
+import { getSelectedAlternative, renderAlternativesPanelHtml } from './ui/placement-alternatives';
 import { buildLabPair } from './core/rule-lab';
 import { MAX_WITNESS_FILE_BYTES, buildFocusedWitnessCase, formatWitnessMarkdown, formatWitnessReport, isWitnessCaseEnvelope, parseWitnessCaseJson, serializeWitnessCase } from './core/witness-file';
 import type { OpAuditFilter } from './ui/op-audit';
@@ -34,8 +35,10 @@ import {
   clearBaselineState,
   clearExpectedIncreasesState,
   clearLineageState,
+  closeAlternativesState,
   createInitialState,
   evaluateState,
+  findAlternativesState,
   importPatternState,
   loadExampleState,
   loadIntentTestState,
@@ -48,6 +51,8 @@ import {
   redoState,
   removeRowState,
   resetExampleState,
+  selectAlternativeState,
+  selectRowState,
   selectStitchState,
   setExpectedIncreasesState,
   setFoundationField,
@@ -260,6 +265,7 @@ function renderOutputsOnly(): void {
   const { report, repair, effectiveRepairIndex, comparison, lineage, journeys, replacementPreview } = evaluateState(state);
   const chartSlot = appEl!.querySelector<HTMLElement>('#chart-slot');
   const expectedSlot = appEl!.querySelector<HTMLDivElement>('#expected-inc-slot');
+  const alternativesSlot = appEl!.querySelector<HTMLDivElement>('#alternatives-slot');
   const baselineSlot = appEl!.querySelector<HTMLDivElement>('#baseline-slot');
   const verdictSlot = appEl!.querySelector<HTMLDivElement>('#verdicts-slot');
   const repairSlot = appEl!.querySelector<HTMLDivElement>('#repair-slot');
@@ -267,11 +273,25 @@ function renderOutputsOnly(): void {
   const auditSlot = appEl!.querySelector<HTMLDivElement>('#audit-slot');
   const printSlot = appEl!.querySelector<HTMLDivElement>('#print-area');
 
+  const idx = Math.min(Math.max(0, state.activeRowIndex), Math.max(0, state.pattern.rows.length - 1));
+  const selectedAlt = getSelectedAlternative(state.alternativesResult, state.selectedAlternativeIndex);
+  const altPreview: ChartAlternativePreview | null = selectedAlt && state.alternativesResult?.status === 'ready'
+    ? { row: state.alternativesResult.row, alternative: selectedAlt }
+    : null;
+
   if (chartSlot) {
-    chartSlot.innerHTML = renderChartStageHtml(state.pattern, report, state.activeRowIndex, state.selection, repair, lineage);
+    chartSlot.innerHTML = renderChartStageHtml(
+      state.pattern,
+      report,
+      state.activeRowIndex,
+      state.selection,
+      repair,
+      lineage,
+      [],
+      altPreview,
+    );
   }
   if (expectedSlot) {
-    const idx = Math.min(Math.max(0, state.activeRowIndex), Math.max(0, state.pattern.rows.length - 1));
     expectedSlot.innerHTML = renderExpectedIncreasesHtml(
       idx + 1,
       report.rows[idx],
@@ -281,6 +301,14 @@ function renderOutputsOnly(): void {
       state.selection,
       Boolean(report.stopped),
       state.pendingIntentPreview,
+    );
+  }
+  if (alternativesSlot) {
+    alternativesSlot.innerHTML = renderAlternativesPanelHtml(
+      idx + 1,
+      state.alternativesResult,
+      state.selectedAlternativeIndex,
+      state.expectedIncreases[idx] ?? null,
     );
   }
   if (baselineSlot) {
@@ -348,6 +376,7 @@ function renderFull(): void {
           ${renderInspectorTabsHtml(state.inspectorTab)}
           <div id="tab-panel-checks" class="inspector-panel" role="tabpanel" aria-labelledby="inspector-tab-checks" ${state.inspectorTab === 'checks' ? '' : 'hidden'}>
             <div id="expected-inc-slot"></div>
+            <div id="alternatives-slot"></div>
             <div id="verdicts-slot"></div>
           </div>
           <div id="tab-panel-compare" class="inspector-panel" role="tabpanel" aria-labelledby="inspector-tab-compare" ${state.inspectorTab === 'compare' ? '' : 'hidden'}>
@@ -757,8 +786,8 @@ appEl.addEventListener('click', event => {
     state = { ...state, mobileView: view, inspectorTab };
     syncWorkspaceChrome();
   } else if (action === 'select-row') {
-    const idx = Math.min(Math.max(0, Number(button.dataset.index)), Math.max(0, state.pattern.rows.length - 1));
-    state = { ...state, activeRowIndex: idx, repairRowIndex: idx };
+    state = selectRowState(state, Number(button.dataset.index));
+    const idx = state.activeRowIndex;
     renderFull();
     const rowBtn = appEl!.querySelector<HTMLButtonElement>(`#row-nav-list [data-action="select-row"][data-index="${idx}"]`);
     if (button.closest('#chart-slot')) {
@@ -883,6 +912,20 @@ appEl.addEventListener('click', event => {
     state = loadMismatchDemoState(state);
     renderFull();
     appEl!.querySelector<HTMLInputElement>('#expected-inc-input')?.focus({ preventScroll: true });
+  } else if (action === 'find-alternatives') {
+    state = findAlternativesState(state);
+    renderOutputsOnly();
+    const firstAlt = appEl!.querySelector<HTMLButtonElement>('#alternatives-slot [data-action="select-alternative"]');
+    (firstAlt ?? appEl!.querySelector<HTMLButtonElement>('#alternatives-slot [data-action="close-alternatives"]'))?.focus({ preventScroll: true });
+  } else if (action === 'select-alternative') {
+    const altIndex = Number(button.dataset.altIndex);
+    state = selectAlternativeState(state, altIndex);
+    renderOutputsOnly();
+    appEl!.querySelector<HTMLButtonElement>(`#alternatives-slot [data-action="select-alternative"][data-alt-index="${altIndex}"]`)?.focus({ preventScroll: true });
+  } else if (action === 'close-alternatives') {
+    state = closeAlternativesState(state);
+    renderOutputsOnly();
+    appEl!.querySelector<HTMLButtonElement>('#alternatives-slot [data-action="find-alternatives"]')?.focus({ preventScroll: true });
   } else if (action === 'clear-trace') {
     state = clearLineageState(state);
     renderOutputsOnly();

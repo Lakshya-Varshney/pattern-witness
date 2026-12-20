@@ -843,8 +843,63 @@ try {
     );
   }
   await page.setViewportSize({ width: 1440, height: 1000 });
+
+  // Phase D: Bounded alternative search, read-only preview, draft/baseline/undo invariance, mobile overflow, and 0-alternatives case.
+  await demo('judge-switch-2-7');
+  await tab('compare');
+  await baseline.getByRole('button', { name: 'Pin baseline' }).click();
+  await tab('checks');
+  const undoBtn = page.getByRole('button', { name: 'Undo', exact: true });
+  const redoBtn = page.getByRole('button', { name: 'Redo', exact: true });
+  const undoBefore = await undoBtn.isDisabled();
+  const redoBefore = await redoBtn.isDisabled();
+
+  const altSlot = page.locator('#alternatives-slot');
+  await altSlot.locator('[data-action="find-alternatives"]').click();
+  await altSlot.locator('[data-alternatives-status="ready"]').waitFor();
+  assert.equal(await altSlot.locator('[data-action="select-alternative"]').count(), 3);
+  for (const pos of ['1,8', '3,6', '4,5']) {
+    assert.equal(await altSlot.locator(`[data-action="select-alternative"][data-positions="${pos}"]`).count(), 1);
+  }
+  await altSlot.locator('[data-action="select-alternative"][data-positions="3,6"]').click();
+  await altSlot.locator('[data-alt-detail="3,6"]').waitFor();
+  assert.match(await altSlot.locator('[data-alt-detail="3,6"]').innerText(), /Count: pass[\s\S]*Mirror: pass[\s\S]*2sc inc 2sc inc 2sc[\s\S]*#2, #7 → #3, #6/i);
+  await page.locator('#chart-slot [data-alt-chart-preview="3,6"]').waitFor();
+  assert.match(await page.locator('#chart-slot [data-alt-chart-preview="3,6"]').innerText(), /Read-only preview/);
+  assert.equal(await rowText.inputValue(), 'sc inc 4sc inc sc');
+  assert.equal(await undoBtn.isDisabled(), undoBefore);
+  assert.equal(await redoBtn.isDisabled(), redoBefore);
+  await tab('compare');
+  assert.match(await baseline.innerText(), /draft matches the pinned baseline/i);
+  await tab('checks');
+
+  for (const vp of [{ width: 390, height: 844 }, { width: 320, height: 844 }]) {
+    await page.setViewportSize(vp);
+    const inspectBtn = page.locator('[data-action="mobile-view"][data-view="inspect"]');
+    if (await inspectBtn.getAttribute('aria-pressed') !== 'true') await inspectBtn.click();
+    await page.locator('#chart-slot [data-alt-chart-preview="3,6"]').waitFor({ state: 'visible' });
+    await altSlot.locator('[data-alt-detail="3,6"]').waitFor({ state: 'visible' });
+    assert.equal(
+      await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth),
+      true,
+      `Expected no horizontal overflow at ${vp.width}x${vp.height} with alternatives preview open`,
+    );
+  }
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  await altSlot.locator('[data-action="close-alternatives"]').click();
+  assert.equal(await altSlot.locator('[data-alt-detail]').count(), 0);
+  assert.equal(await page.locator('#chart-slot [data-alt-chart-preview]').count(), 0);
+
+  await rowText.fill('inc 6sc inc');
+  await page.locator('[data-field="row-edge"][data-index="0"]').check();
+  await check(1, 'mirror', 'pass');
+  await check(1, 'edge', 'pass');
+  await altSlot.locator('[data-action="find-alternatives"]').click();
+  await altSlot.locator('[data-alternatives-status="empty"]').waitFor();
+  assert.match(await altSlot.locator('[data-alternatives-status="empty"]').innerText(), /0 alternatives/i);
+
   assert.deepEqual(errors, []);
-  console.log(`PASS: invalid inputs, mobile Inspect/Edit/Compare (390px & 320px), Phase C intent flows, and subpath hosting in Chromium ${browser.version()}`);
+  console.log(`PASS: invalid inputs, mobile Inspect/Edit/Compare (390px & 320px), Phase C intent flows, Phase D alternatives, and subpath hosting in Chromium ${browser.version()}`);
 } finally {
   await browser?.close();
   server.httpServer.close();

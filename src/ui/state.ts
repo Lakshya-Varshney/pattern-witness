@@ -5,6 +5,7 @@ import { EXAMPLES, clonePattern } from '../core/examples';
 import { isValidLineageTarget, traceStitchBack, type StitchLineage } from '../core/lineage';
 import { traceMarkerJourneys, type MarkerPlacementJourney } from '../core/marker-journey';
 import { MAX_ROWS, emptyRow, type Direction, type PatternInput, type Report, type Setup, type Side, type SingleEdge } from '../core/model';
+import { findPassingAlternatives, type PlacementAlternativesResult } from '../core/placement-alternatives';
 import { suggestRepair, type RepairResult } from '../core/repair';
 import { previewMarkerReplacement, type ReplacementPreview, type ReplacementPreviewTarget } from '../core/replacement-preview';
 import type { Selection } from './diagram';
@@ -63,6 +64,8 @@ export interface AppState extends ExpectedIncreaseSlice {
   ruleLab: RuleLabState;
   draftEpoch: number;
   pendingIntentPreview: PendingIntentPreview | null;
+  alternativesResult: PlacementAlternativesResult | null;
+  selectedAlternativeIndex: number | null;
 }
 
 export interface EvaluatedState {
@@ -83,8 +86,13 @@ function pushHistory(state: AppState): Pick<AppState, 'past' | 'future'> {
   return { past: [...state.past, takeHistoryEntry(state)].slice(-MAX_HISTORY), future: [] };
 }
 
-function bumpDraft(state: AppState): Pick<AppState, 'draftEpoch' | 'pendingIntentPreview'> {
-  return { draftEpoch: state.draftEpoch + 1, pendingIntentPreview: null };
+function bumpDraft(state: AppState): Pick<AppState, 'draftEpoch' | 'pendingIntentPreview' | 'alternativesResult' | 'selectedAlternativeIndex'> {
+  return {
+    draftEpoch: state.draftEpoch + 1,
+    pendingIntentPreview: null,
+    alternativesResult: null,
+    selectedAlternativeIndex: null,
+  };
 }
 
 export function createInitialState(exampleId = EXAMPLES[0].id): AppState {
@@ -119,6 +127,8 @@ export function createInitialState(exampleId = EXAMPLES[0].id): AppState {
     ruleLab: createInitialRuleLabState(),
     draftEpoch: 0,
     pendingIntentPreview: null,
+    alternativesResult: null,
+    selectedAlternativeIndex: null,
     ...createExpectedIncreaseSlice(pattern.rows.length),
   };
 }
@@ -548,12 +558,46 @@ export function moveRowState(state: AppState, index: number, delta: -1 | 1): App
 }
 
 export function selectStitchState(state: AppState, selection: Selection): AppState {
+  const rowChanged = selection.row - 1 !== state.activeRowIndex;
   return {
     ...state,
     selection,
     activeRowIndex: selection.row - 1,
     repairRowIndex: selection.row - 1,
+    ...(rowChanged ? { alternativesResult: null, selectedAlternativeIndex: null } : {}),
   };
+}
+
+export function selectRowState(state: AppState, index: number): AppState {
+  const idx = Math.min(Math.max(0, index), Math.max(0, state.pattern.rows.length - 1));
+  return {
+    ...state,
+    activeRowIndex: idx,
+    repairRowIndex: idx,
+    alternativesResult: null,
+    selectedAlternativeIndex: null,
+  };
+}
+
+export function findAlternativesState(state: AppState): AppState {
+  const idx = Math.min(Math.max(0, state.activeRowIndex), Math.max(0, state.pattern.rows.length - 1));
+  const report = checkPattern(state.pattern);
+  const result = findPassingAlternatives(state.pattern.rows[idx], report.rows[idx]);
+  return {
+    ...state,
+    alternativesResult: result,
+    selectedAlternativeIndex: null,
+  };
+}
+
+export function selectAlternativeState(state: AppState, altIndex: number): AppState {
+  if (state.alternativesResult?.status !== 'ready' || !state.alternativesResult.alternatives[altIndex]) return state;
+  return { ...state, selectedAlternativeIndex: altIndex };
+}
+
+export function closeAlternativesState(state: AppState): AppState {
+  if (!state.alternativesResult && state.selectedAlternativeIndex === null) return state;
+  return { ...state, alternativesResult: null, selectedAlternativeIndex: null };
 }
 
 export function applyRepairState(state: AppState): AppState {

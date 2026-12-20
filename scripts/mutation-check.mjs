@@ -167,6 +167,24 @@ const mutations = [
     target: 'if (pos <= prev) return \'Field "target.increases" must contain strictly increasing unique positions.\';',
     replacement: 'if (false) return \'Field "target.increases" must contain strictly increasing unique positions.\';',
   },
+  {
+    name: 'Omit ascending sort of originalPositions in placement alternatives',
+    file: 'src/core/placement-alternatives.ts',
+    target: 'const sortedOrig = incOps.map(op => op.inputs[0]).sort((a, b) => a - b);',
+    replacement: 'const sortedOrig = incOps.map(op => op.inputs[0]);',
+  },
+  {
+    name: 'Ignore inc3/dec exclusion in placement alternatives',
+    file: 'src/core/placement-alternatives.ts',
+    target: "const unsupportedOp = trace.operations.find(op => op.stitch !== 'sc' && op.stitch !== 'inc');",
+    replacement: 'const unsupportedOp = undefined;',
+  },
+  {
+    name: 'Allow width > 24 in placement alternatives',
+    file: 'src/core/placement-alternatives.ts',
+    target: 'if (trace.inputWidth > MAX_ALTERNATIVE_WIDTH) {',
+    replacement: 'if (false) {',
+  },
 ];
 
 function copyDir(src, dest) {
