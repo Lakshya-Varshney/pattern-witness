@@ -22,19 +22,38 @@ try {
 
   const rowText = page.locator('[data-field="row-text"][data-index="0"]');
   const check = (row, rule, verdict) => page.locator(`[data-check="${rule}"][data-row="${row}"] .badge-${verdict}`).waitFor();
-  const demo = id => page.locator(`[data-action="jump-example"][data-example-id="${id}"]`).click();
+  const tab = name => page.locator(`#inspector-tab-${name}`).click();
+  const selectRow = idx => page.locator(`#row-nav-list [data-action="select-row"][data-index="${idx}"]`).click();
+  const demo = async id => {
+    const tourBtn = page.locator('[data-action="toggle-tour"]');
+    if (await tourBtn.getAttribute('aria-expanded') !== 'true') await tourBtn.click();
+    await page.locator(`[data-action="jump-example"][data-example-id="${id}"]`).click();
+  };
+  // Verify opt-in Judge tour starts collapsed and chart is visible immediately.
+  assert.equal(await page.locator('[data-action="toggle-tour"]').getAttribute('aria-expanded'), 'false');
+  await page.locator('#chart-slot .chart-stage [data-diagram-row="1"]').waitFor();
+  const chartBox = await page.locator('#chart-slot .chart-stage').boundingBox();
+  assert.ok(chartBox && chartBox.y < 320, `Chart stage should sit above the fold on 1440px (got y=${chartBox?.y})`);
+  // Verify keyboard tab navigation on the inspector tablist.
+  await page.locator('#inspector-tab-checks').focus();
+  await page.keyboard.press('ArrowRight');
+  assert.equal(await page.locator('#inspector-tab-compare').getAttribute('aria-selected'), 'true');
+  await page.keyboard.press('Home');
+  assert.equal(await page.locator('#inspector-tab-checks').getAttribute('aria-selected'), 'true');
   const initialText = await rowText.inputValue();
   await check(1, 'count', 'pass');
   await check(1, 'mirror', 'pass');
   assert.match(await page.locator('[data-verdict-row="1"]').innerText(), /10 output sts/);
-  await page.getByRole('button', { name: 'Switch to exact-edge' }).click();
+  await page.locator('#verdicts-slot').getByRole('button', { name: 'Switch to exact-edge' }).click();
   await check(1, 'edge', 'fail');
   await check(1, 'count', 'pass');
   assert.equal(await rowText.inputValue(), initialText);
+  await tab('repair');
   await page.locator('[data-repair-status="none"]').waitFor();
   await page.getByRole('button', { name: 'Undo', exact: true }).click();
+  await tab('checks');
   await check(1, 'mirror', 'pass');
-  console.log('PASS: rule switch preserves row and count, and undoes in one step');
+  console.log('PASS: chart-first layout, opt-in tour, keyboard tabs, rule switch, and undo');
 
   await page.locator('#example-select').selectOption('eight-stitch-rtl');
   await rowText.fill('sc inc 3sc inc 2sc');
@@ -48,6 +67,7 @@ try {
   console.log('PASS: right-to-left finding highlights physical stitch 7 and written instruction 2');
 
   await demo('eight-stitch-safe-repair');
+  await tab('repair');
   await page.locator('[data-repair-status="safe"]').waitFor();
   await page.getByRole('button', { name: 'Print sampler card' }).click();
   const dialog = page.getByRole('dialog', { name: 'Printable sampler card' });
@@ -59,10 +79,12 @@ try {
   await page.keyboard.press('Escape');
   await page.getByRole('button', { name: 'Apply verified repair' }).click();
   assert.equal(await rowText.inputValue(), '2sc inc 2sc inc 2sc');
+  await tab('checks');
   await check(1, 'mirror', 'pass');
   console.log('PASS: safe repair prints the comparison and applies the verified row');
 
   await demo('downstream-marker-loss');
+  await tab('repair');
   const blocked = page.locator('[data-repair-status="blocked"]');
   assert.match(await blocked.innerText(), /row 2 to lose the marker/);
   assert.match(await blocked.innerText(), /physical stitches 7 and 8/);
@@ -75,6 +97,7 @@ try {
   console.log('PASS: replay shows the row 2 loss and row 3 regression, and conflicts offer no candidate');
 
   await demo('baseline-manual-edit');
+  await tab('compare');
   const baseline = page.locator('#baseline-slot');
   await baseline.getByRole('button', { name: 'Pin baseline' }).click();
   await rowText.fill('sc inc 5sc inc');
@@ -129,6 +152,7 @@ try {
   assert.equal(await baseline.getByRole('button', { name: 'Print witness' }).count(), 0);
   await page.locator('[data-field="row-mirror"][data-index="1"]').check();
   await baseline.locator('[data-baseline-status="compared"]').waitFor();
+  await selectRow(0);
   await rowText.fill('dc');
   assert.match(await baseline.innerText(), /Draft trace stopped at row 1/);
   assert.doesNotMatch(await baseline.innerText(), /No new failures/);
@@ -191,6 +215,7 @@ try {
     return ['http:', 'https:'].includes(req.protocol) && req.origin !== appOrigin ? route.abort() : route.continue();
   });
   await freshPage.goto(url);
+  await freshPage.locator('#inspector-tab-compare').click();
   const freshBaseline = freshPage.locator('#baseline-slot');
   await freshBaseline.locator('input[data-field="witness-file"]').setInputFiles(witnessPath);
   await freshBaseline.locator('[data-baseline-status="compared"]').waitFor();
@@ -200,9 +225,11 @@ try {
   await freshBaseline.getByRole('button', { name: /consumes the marker/ }).click();
   await freshPage.locator('[data-diagram-row="2"] .fabric-cell.highlighted[data-positions="7,8"][data-instruction="2"]').waitFor();
   assert.equal(await freshPage.locator('[data-diagram-row="2"] .token-chip.highlighted').innerText(), '2dec');
+  await freshPage.locator('#inspector-tab-marker').click();
   const freshJourney = freshPage.locator('[data-marker-journey]');
   assert.match(await freshJourney.innerText(), /in gap 6 → out gap 7[\s\S]*SURVIVED[\s\S]*in gap 7 → consumed[\s\S]*CONSUMED/);
   assert.match(await freshJourney.innerText(), /2dec[\s\S]*physical 7–8/);
+  await freshPage.locator('#inspector-tab-compare').click();
   await freshBaseline.getByRole('button', { name: 'Print witness' }).click();
   await freshPage.getByRole('dialog', { name: 'Printable comparison witness' }).waitFor();
   await freshPage.keyboard.press('Escape');
@@ -212,6 +239,7 @@ try {
     buffer: Buffer.from(JSON.stringify({ format: 'pattern-witness-case', version: 99, baseline: {}, draft: {} })),
   });
   assert.match(await freshBaseline.locator('.json-error').innerText(), /Unsupported witness version/);
+  await freshPage.locator('#row-nav-list [data-action="select-row"][data-index="0"]').click();
   assert.equal(await freshPage.locator('[data-field="row-text"][data-index="0"]').inputValue(), 'sc inc 5sc inc');
   assert.equal(await freshBaseline.locator('[data-baseline-status="compared"]').count(), 1);
   assert.deepEqual(freshErrors, []);
@@ -227,6 +255,7 @@ try {
   console.log('PASS: baseline links count-preserving marker loss, prints on one A4 or Letter page, and handles undo and invalid drafts');
 
   await page.locator('#example-select').selectOption('marker-loss-and-replace');
+  await tab('marker');
   const journeySelect = page.locator('#marker-journey-select');
   assert.equal(await journeySelect.locator('option').count(), 2);
   await journeySelect.selectOption('r3:g4');
@@ -257,6 +286,7 @@ try {
   await page.getByRole('button', { name: 'Import / export JSON' }).click();
   await json.fill(JSON.stringify(silentMovePattern));
   await page.getByRole('button', { name: 'Load JSON', exact: true }).click();
+  await tab('compare');
   await baseline.getByRole('button', { name: 'Pin baseline' }).click();
   await rowText.fill('2sc inc 2sc inc 2sc');
   assert.match(await baseline.innerText(), /All output counts match the baseline/);
@@ -283,6 +313,7 @@ try {
   await page.keyboard.press('Escape');
   // Verify detailed operation trace and repeat normalizer (undoable, zero physical change).
   await rowText.fill('sc inc sc sc sc sc inc sc');
+  await tab('audit');
   const opAudit = page.locator('[data-op-audit]');
   await opAudit.locator('summary').click();
   assert.match(await opAudit.innerText(), /7 \(match\)/);
@@ -302,12 +333,14 @@ try {
   // Priority 2: read-only marker replacement preview on row 3 (gap 6 fail, gap 7 pass, cancel, apply, undo).
   await demo('baseline-manual-edit');
   await rowText.fill('sc inc 5sc inc');
+  await tab('audit');
   const balanceAudit = page.locator('[data-balance-audit]');
   await balanceAudit.locator('summary').click();
   assert.match(await balanceAudit.innerText(), /Shaping & count audit \(3 rows · net \+2 sts\)/);
   assert.match(await balanceAudit.innerText(), /in 6 \| 2 → out 7 \| 3 \(diff 4\)/);
   assert.match(await balanceAudit.innerText(), /in 7 \| 3 → marker lost/);
   assert.match(await balanceAudit.locator('[data-cadence-summary]').innerText(), /8 → 10 → 8 → 10/);
+  await tab('marker');
   assert.equal(await page.locator('#replacement-row-select').inputValue(), '3');
   const gapInput = page.locator('#replacement-gap-input');
   await gapInput.fill('0');
@@ -319,7 +352,9 @@ try {
   const repResult = page.locator('[data-replacement-preview="3:6"]');
   await repResult.waitFor();
   assert.match(await repResult.innerText(), /Row 2:[\s\S]*Row 3 mirror shaping: unavailable → fail/);
+  await tab('checks');
   await check(3, 'mirror', 'unavailable');
+  await tab('marker');
   await gapInput.fill('7');
   await gapInput.press('Enter');
   const repPass = page.locator('[data-replacement-preview="3:7"]');
@@ -338,10 +373,13 @@ try {
   await page.getByRole('button', { name: 'Cancel preview' }).click();
   assert.equal(await repPass.count(), 0);
   assert.equal(await gapInput.evaluate(el => el === document.activeElement), true);
+  await tab('checks');
   await check(3, 'mirror', 'unavailable');
+  await tab('marker');
   await gapInput.fill('7');
   await page.getByRole('button', { name: 'Preview replacement' }).click();
   await page.getByRole('button', { name: 'Apply replacement' }).click();
+  await tab('checks');
   await check(3, 'mirror', 'pass');
   await page.getByRole('button', { name: 'Undo', exact: true }).click();
   await check(3, 'mirror', 'unavailable');
@@ -363,6 +401,7 @@ try {
   await page.getByRole('button', { name: 'Import / export JSON' }).click();
   await json.fill(JSON.stringify(fourRowPattern));
   await page.getByRole('button', { name: 'Load JSON', exact: true }).click();
+  await tab('compare');
   await baseline.getByRole('button', { name: 'Pin baseline' }).click();
   await rowText.fill('sc inc 5sc inc');
   assert.match(await baseline.locator('[data-focused-witness-note]').innerText(), /rows 1–2 \(2 later rows omitted\)/);
@@ -383,17 +422,22 @@ try {
     return ['http:', 'https:'].includes(req.protocol) && req.origin !== fOrigin ? route.abort() : route.continue();
   });
   await focusedPage.goto(url);
+  await focusedPage.locator('#inspector-tab-compare').click();
   await focusedPage.locator('#baseline-slot input[data-field="witness-file"]').setInputFiles(focusedPath);
   await focusedPage.locator('#baseline-slot [data-baseline-status="compared"]').waitFor();
+  await focusedPage.locator('#inspector-tab-checks').click();
   assert.equal(await focusedPage.locator('[data-verdict-row="2"]').count(), 1);
   assert.equal(await focusedPage.locator('[data-verdict-row="3"]').count(), 0);
+  await focusedPage.locator('#inspector-tab-compare').click();
   await focusedPage.locator('#baseline-slot').getByRole('button', { name: /consumes the marker/ }).click();
   await focusedPage.locator('[data-diagram-row="2"] .fabric-cell.highlighted[data-positions="7,8"][data-instruction="2"]').waitFor();
   assert.equal(await focusedPage.locator('[data-diagram-row="2"] .token-chip.highlighted').innerText(), '2dec');
   assert.deepEqual(focusedErrors, []);
   await focusedCtx.close();
   // Original comparison remains intact with all 4 rows.
+  await tab('checks');
   assert.equal(await page.locator('[data-verdict-row="4"]').count(), 1);
+  await tab('compare');
   assert.equal(await baseline.locator('[data-baseline-status="compared"]').count(), 1);
   console.log('PASS: focused witness exports rows 1-2 (2 omitted), replays row 2 dec 7-8 fresh, and keeps original 4-row comparison intact');
 
@@ -411,6 +455,7 @@ try {
   await page.getByRole('button', { name: 'Import / export JSON' }).click();
   await json.fill(JSON.stringify(lineagePattern));
   await page.getByRole('button', { name: 'Load JSON', exact: true }).click();
+  await tab('audit');
   await page.locator('#lineage-row-select').selectOption('1');
   const lineageOutput = page.locator('#lineage-output-input');
   await lineageOutput.fill('6');
@@ -431,6 +476,7 @@ try {
   assert.match(await lineageResult.innerText(), /Path to row 2 input #1 \(dec #4\)/);
   assert.match(await lineageResult.innerText(), /Path to row 2 input #2 \(dec #4\)/);
   assert.equal(await lineageResult.locator('[data-lineage-row="1"] .lineage-step-btn').count(), 1);
+  // Single-row chart stage currently shows row 1 after load; verify row 1 shared inc has lineage-hit, then click row 2 step to inspect row 2.
   assert.equal(await page.locator('[data-diagram-row="1"] .fabric-cell.lineage-hit').count(), 1);
   const lineageStep = lineageResult.locator('[data-lineage-row="2"] .lineage-step-btn');
   await lineageStep.press('Enter');
@@ -455,6 +501,7 @@ try {
   await json.fill(JSON.stringify(maxPattern));
   const loadStart = Date.now();
   await page.getByRole('button', { name: 'Load JSON', exact: true }).click();
+  await tab('checks');
   await page.locator('[data-verdict-row="100"]').waitFor();
   const maxFinding = page.locator('.finding-btn[data-row="2"][data-positions="199,200"]');
   await maxFinding.waitFor();
@@ -462,7 +509,7 @@ try {
   assert.match(await page.locator('[data-verdict-row="2"]').innerText(), /200 output sts/);
   const editStart = Date.now();
   await rowText.fill('199sc');
-  await page.locator('.stopped-banner').waitFor();
+  await page.locator('#verdicts-slot .stopped-banner').waitFor();
   assert.equal(await maxFinding.count(), 0);
   const editMs = Date.now() - editStart;
   const undoStart = Date.now();
@@ -483,6 +530,7 @@ try {
   await page.getByRole('button', { name: 'Import / export JSON' }).click();
   await json.fill(JSON.stringify(paddedExcerpt));
   await page.getByRole('button', { name: 'Load JSON', exact: true }).click();
+  await tab('compare');
   await baseline.getByRole('button', { name: 'Pin baseline' }).click();
   const oversizedWitnessDownload = baseline.getByRole('button', { name: 'Download witness case' });
   const oversizedDownloads = [];
@@ -497,16 +545,29 @@ try {
   console.log('PASS: oversized witness export leaves the draft and comparison available');
 
   await demo('judge-switch-2-7');
+  await tab('checks');
   for (const [text, message] of [['', /at least one stitch operation/], ['dc', /unsupported/], ['201sc', /Repeat counts/], ['2 sc', /unsupported/]]) {
     await rowText.fill(text);
-    assert.match(await page.locator('.stopped-banner').innerText(), message);
+    assert.match(await page.locator('#verdicts-slot .stopped-banner').innerText(), message);
     assert.equal(await page.locator('[data-verdict-row="1"]').count(), 0);
   }
   await page.setViewportSize({ width: 390, height: 844 });
   await demo('downstream-marker-loss');
+  assert.equal(await page.locator('.workspace-grid').getAttribute('data-mobile-view'), 'inspect');
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+  await page.locator('[data-action="mobile-view"][data-view="edit"]').click();
+  assert.equal(await page.locator('[data-field="row-text"][data-index="0"]').inputValue(), 'inc 3sc inc 3sc');
+  await page.locator('[data-action="mobile-view"][data-view="compare"]').click();
+  await page.locator('#baseline-slot').waitFor({ state: 'visible' });
+  await page.locator('[data-action="mobile-view"][data-view="inspect"]').click();
+  await page.locator('#chart-slot .chart-stage').waitFor({ state: 'visible' });
+  await page.setViewportSize({ width: 320, height: 844 });
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+  await page.locator('[data-action="mobile-view"][data-view="edit"]').focus();
+  await page.keyboard.press('Enter');
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
   assert.deepEqual(errors, []);
-  console.log(`PASS: invalid inputs, mobile width, and subpath hosting in Chromium ${browser.version()}`);
+  console.log(`PASS: invalid inputs, mobile Inspect/Edit/Compare (390px & 320px), and subpath hosting in Chromium ${browser.version()}`);
 } finally {
   await browser?.close();
   server.httpServer.close();

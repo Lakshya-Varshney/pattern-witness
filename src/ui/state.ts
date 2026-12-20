@@ -12,6 +12,9 @@ import { createInitialRuleLabState, type RuleLabState } from './rule-lab';
 
 const MAX_HISTORY = 50;
 
+export type InspectorTab = 'checks' | 'compare' | 'repair' | 'marker' | 'audit';
+export type MobileView = 'inspect' | 'edit' | 'compare';
+
 export interface AppState {
   exampleId: string;
   lastLoadedExampleId: string;
@@ -22,6 +25,9 @@ export interface AppState {
   repairRowIndex: number;
   preserve: Side;
   selection: Selection | null;
+  inspectorTab: InspectorTab;
+  mobileView: MobileView;
+  tourOpen: boolean;
   showPrintModal: boolean;
   showWitnessModal: boolean;
   showRuleLabModal: boolean;
@@ -69,6 +75,9 @@ export function createInitialState(exampleId = EXAMPLES[0].id): AppState {
     repairRowIndex: autoPickRepairRow(pattern),
     preserve: 'left',
     selection: null,
+    inspectorTab: 'checks',
+    mobileView: 'inspect',
+    tourOpen: false,
     showPrintModal: false,
     showWitnessModal: false,
     showRuleLabModal: false,

@@ -15,9 +15,20 @@ const CHECK_LABELS: Record<CheckName, string> = {
   singleEdge: 'single-edge widening',
 };
 
+const VERDICT_SYMBOL: Record<string, string> = {
+  pass: '✓ ',
+  fail: '✕ ',
+  unavailable: '! ',
+  loss: '▲ ',
+  blocked: '! ',
+  unchecked: '— ',
+  none: '— ',
+};
+
 function badgeHtml(verdict: Verdict | 'loss' | 'blocked' | 'none', text?: string): string {
   const label = text ?? verdict;
-  return `<span class="badge badge-${verdict}">${esc(label)}</span>`;
+  const sym = VERDICT_SYMBOL[verdict] ?? '';
+  return `<span class="badge badge-${verdict}">${sym}${esc(label)}</span>`;
 }
 
 export function renderFindingButton(finding: Finding, index: number, selection: Selection | null): string {
@@ -49,7 +60,7 @@ export function renderVerdictsHtml(
   report: Report,
   selection: Selection | null,
   copyNotice = '',
-  auditOptions?: { balanceOpen: boolean; opOpen: boolean; opRowIndex: number; opFilter: OpAuditFilter },
+  auditOptions?: { balanceOpen: boolean; opOpen: boolean; opRowIndex: number; opFilter: OpAuditFilter; includeAudits?: boolean },
 ): string {
   let stoppedHtml = '';
   if (report.stopped) {
@@ -154,8 +165,8 @@ export function renderVerdictsHtml(
       </div>
       ${stoppedHtml}
       <div class="verdict-summary-grid">${rowsHtml}</div>
-      ${renderBalanceAuditHtml(report.rows, auditOptions?.balanceOpen ?? false)}
-      ${renderOpAuditHtml(pattern, report.rows, auditOptions?.opRowIndex ?? 0, auditOptions?.opFilter ?? 'shaping', auditOptions?.opOpen ?? false)}
+      ${auditOptions?.includeAudits === false ? '' : renderBalanceAuditHtml(report.rows, auditOptions?.balanceOpen ?? false)}
+      ${auditOptions?.includeAudits === false ? '' : renderOpAuditHtml(pattern, report.rows, auditOptions?.opRowIndex ?? 0, auditOptions?.opFilter ?? 'shaping', auditOptions?.opOpen ?? false)}
       <div class="scope-footnote">
         <strong>Claim scope:</strong> Verdicts apply strictly to the declared rule(s) on this entered excerpt with uncounted turning chains. Passing a rule does not certify the whole crochet pattern.
       </div>

@@ -15,6 +15,11 @@ export interface Selection {
   source?: 'finding' | 'diagram' | 'token';
 }
 
+export interface FabricRowRenderOptions {
+  prominent?: boolean;
+  missingPositions?: number[];
+}
+
 const SYMBOLS: Record<Stitch, string> = {
   sc: '×',
   inc: '∨',
@@ -58,6 +63,160 @@ function groupWrittenTokens(row: CheckedRow): {
   return groups;
 }
 
+export function renderFabricRowHtml(
+  pattern: PatternInput,
+  row: CheckedRow,
+  selection: Selection | null,
+  repair: RepairResult | null,
+  lineageOps: Set<string>,
+  options: FabricRowRenderOptions = {},
+): string {
+  const swapRow = repair?.candidate?.row;
+  const swapFrom = repair?.candidate?.move.fromPosition;
+  const swapTo = repair?.candidate?.move.toPosition;
+  const input = pattern.rows[row.number - 1];
+  const gapSet = new Set(row.trace.inputGaps);
+  const opsPhysical = [...row.trace.operations].sort(
+    (a, b) => Math.min(...a.inputs) - Math.min(...b.inputs),
+  );
+  const errorPositions = new Set<number>();
+  for (const f of row.findings) {
+    if (f.kind === 'fail' && f.positions) {
+      for (const p of f.positions) errorPositions.add(p);
+    }
+  }
+
+  const selectedPositions = new Set(selection && selection.row === row.number ? selection.positions : []);
+  const missingSet = new Set(options.missingPositions ?? []);
+
+  let cells = '';
+  for (const op of opsPhysical) {
+    const sortedInputs = [...op.inputs].sort((a, b) => a - b);
+    const minPos = sortedInputs[0];
+    const maxPos = sortedInputs[sortedInputs.length - 1];
+    const isSelected = sortedInputs.some(p => selectedPositions.has(p))
+      || (selection?.row === row.number && selection.instruction === op.instruction);
+    const isError = !isSelected && sortedInputs.some(p => errorPositions.has(p));
+    const isSwapFrom = swapRow === row.number && minPos === swapFrom;
+    const isSwapTo = swapRow === row.number && minPos === swapTo;
+    const isLineageHit = lineageOps.has(`${row.number}:${op.instruction}`);
+    const isMissing = sortedInputs.some(p => missingSet.has(p));
+
+    const classes = [
+      'fabric-cell',
+      options.prominent ? 'fabric-cell-lg' : '',
+      `stitch-${op.stitch}`,
+      sortedInputs.length === 2 ? 'span-2' : '',
+      isSelected ? 'highlighted' : '',
+      isError ? 'error-highlight' : '',
+      isMissing ? 'missing-highlight' : '',
+      isLineageHit ? 'lineage-hit' : '',
+      isSwapFrom ? 'swap-from' : '',
+      isSwapTo ? 'swap-to' : '',
+    ].filter(Boolean).join(' ');
+
+    const posLabel = sortedInputs.length === 2 ? `${minPos}–${maxPos}` : `${minPos}`;
+    const outputsLabel = op.outputs.length === 3 ? '→3' : op.outputs.length === 2 ? '→2' : '';
+    const flag = isMissing
+      ? '<span class="cell-flag cell-flag-miss">MISS</span>'
+      : isSelected
+        ? '<span class="cell-flag cell-flag-sel">●</span>'
+        : isError
+          ? '<span class="cell-flag cell-flag-err">!</span>'
+          : '';
+    const missingNote = isMissing ? ' · Expected inc missing here' : '';
+
+    cells += `
+      <button
+        type="button"
+        class="${classes}"
+        aria-pressed="${isSelected}"
+        data-action="select-cell"
+        data-row="${row.number}"
+        data-instruction="${op.instruction}"
+        data-positions="${sortedInputs.join(',')}"
+        title="Physical ${posLabel}: ${op.stitch} (written instruction #${op.instruction} from token ${esc(op.source.token)})${missingNote}"
+      >
+        ${flag}
+        <div class="fabric-pos">#${posLabel}</div>
+        <div class="fabric-sym">${SYMBOLS[op.stitch]}</div>
+        <div class="fabric-label">${op.stitch}${outputsLabel}</div>
+      </button>
+    `;
+
+    // Render every surviving input marker divider after its stitch (decreases spanning a gap hide it).
+    if (gapSet.has(maxPos)) {
+      cells += `<div class="gap-divider" data-gap="gap ${maxPos}" aria-label="Marker after stitch ${maxPos}"></div>`;
+    }
+  }
+
+  const tokenGroups = groupWrittenTokens(row);
+  const tokensHtml = tokenGroups.map(g => {
+    const isSelected = selection?.row === row.number && (
+      (selection.instruction !== undefined && g.instructions.includes(selection.instruction))
+      || g.positions.some(p => selectedPositions.has(p))
+    );
+    const isError = !isSelected && g.positions.some(p => errorPositions.has(p));
+    const isLineageHit = g.instructions.some(inst => lineageOps.has(`${row.number}:${inst}`));
+    const classes = [
+      'token-chip',
+      isSelected ? 'highlighted' : '',
+      isError ? 'error-highlight' : '',
+      isLineageHit ? 'lineage-hit' : '',
+    ].filter(Boolean).join(' ');
+    const uniquePos = [...new Set(g.positions)].sort((a, b) => a - b);
+
+    return `
+      <button
+        type="button"
+        class="${classes}"
+        aria-pressed="${isSelected}"
+        data-action="select-token"
+        data-row="${row.number}"
+        data-instruction="${g.instructions[0]}"
+        data-positions="${uniquePos.join(',')}"
+        title="Maps to physical stitch ${uniquePos.join(', ')}"
+      >${esc(g.token)}</button>
+    `;
+  }).join('');
+
+  const lostTags = row.trace.lostGaps.map(l => (
+    `<span class="gap-lost-tag">▲ Marker ${l.gap} lost across ${[...l.operation.inputs].sort((a, b) => a - b).join('–')}</span>`
+  )).join(' ');
+  const outGapsText = row.trace.outputGaps.length === 0
+    ? 'none'
+    : `after ${row.trace.outputGaps.join(', ')}`;
+  const gapInfo = row.trace.lostGaps.length
+    ? `${lostTags}${row.trace.outputGaps.length ? ` · Output gap: <strong>${outGapsText}</strong>` : ''}`
+    : `Output gap: <strong>${outGapsText}</strong>`;
+
+  const replacementNote = input?.replacement.trim()
+    ? ` · Replacement input marker: after ${esc(input.replacement.trim())}`
+    : '';
+
+  return `
+    <div class="diagram-row ${options.prominent ? 'diagram-row-stage' : ''}" data-diagram-row="${row.number}">
+      <div class="diagram-row-head">
+        <div>
+          <strong>Row ${row.number}</strong>
+          <span class="dir-pill">${dirLabel(row.trace.direction)}</span>
+          <span class="panel-note tabular">In: ${row.trace.inputWidth} → Out: <strong>${row.trace.outputWidth}</strong>${replacementNote}</span>
+        </div>
+        <div class="tabular">${gapInfo}</div>
+      </div>
+      <div class="diagram-scroll">
+        <div class="fabric-strip ${options.prominent ? 'fabric-strip-lg' : ''}" role="group" aria-label="Row ${row.number} physical fabric order">
+          ${cells}
+        </div>
+      </div>
+      <div class="written-tokens">
+        <span class="written-tokens-label">Written (${dirLabel(row.trace.direction)}):</span>
+        ${tokensHtml}
+      </div>
+    </div>
+  `;
+}
+
 export function renderDiagramHtml(
   pattern: PatternInput,
   rows: CheckedRow[],
@@ -80,9 +239,6 @@ export function renderDiagramHtml(
     `;
   }
 
-  const swapRow = repair?.candidate?.row;
-  const swapFrom = repair?.candidate?.move.fromPosition;
-  const swapTo = repair?.candidate?.move.toPosition;
   const lineageOps = new Set<string>();
   if (lineage) {
     for (const row of lineage.rows) {
@@ -90,134 +246,7 @@ export function renderDiagramHtml(
     }
   }
 
-  const rowsHtml = rows.map(row => {
-    const input = pattern.rows[row.number - 1];
-    const gapSet = new Set(row.trace.inputGaps);
-    const opsPhysical = [...row.trace.operations].sort(
-      (a, b) => Math.min(...a.inputs) - Math.min(...b.inputs),
-    );
-    const errorPositions = new Set<number>();
-    for (const f of row.findings) {
-      if (f.kind === 'fail' && f.positions) {
-        for (const p of f.positions) errorPositions.add(p);
-      }
-    }
-
-    const selectedPositions = new Set(selection && selection.row === row.number ? selection.positions : []);
-
-    let cells = '';
-    for (const op of opsPhysical) {
-      const sortedInputs = [...op.inputs].sort((a, b) => a - b);
-      const minPos = sortedInputs[0];
-      const maxPos = sortedInputs[sortedInputs.length - 1];
-      const isSelected = sortedInputs.some(p => selectedPositions.has(p))
-        || (selection?.row === row.number && selection.instruction === op.instruction);
-      const isError = !isSelected && sortedInputs.some(p => errorPositions.has(p));
-      const isSwapFrom = swapRow === row.number && minPos === swapFrom;
-      const isSwapTo = swapRow === row.number && minPos === swapTo;
-      const isLineageHit = lineageOps.has(`${row.number}:${op.instruction}`);
-
-      const classes = [
-        'fabric-cell',
-        `stitch-${op.stitch}`,
-        sortedInputs.length === 2 ? 'span-2' : '',
-        isSelected ? 'highlighted' : '',
-        isError ? 'error-highlight' : '',
-        isLineageHit ? 'lineage-hit' : '',
-        isSwapFrom ? 'swap-from' : '',
-        isSwapTo ? 'swap-to' : '',
-      ].filter(Boolean).join(' ');
-
-      const posLabel = sortedInputs.length === 2 ? `${minPos}–${maxPos}` : `${minPos}`;
-      const outputsLabel = op.outputs.length === 3 ? '→3' : op.outputs.length === 2 ? '→2' : '';
-
-      cells += `
-        <button
-          type="button"
-          class="${classes}"
-          data-action="select-cell"
-          data-row="${row.number}"
-          data-instruction="${op.instruction}"
-          data-positions="${sortedInputs.join(',')}"
-          title="Physical ${posLabel}: ${op.stitch} (written instruction #${op.instruction} from token ${esc(op.source.token)})"
-        >
-          <div class="fabric-pos">#${posLabel}</div>
-          <div class="fabric-sym">${SYMBOLS[op.stitch]}</div>
-          <div class="fabric-label">${op.stitch}${outputsLabel}</div>
-        </button>
-      `;
-
-      // Render every surviving input marker divider after its stitch (decreases spanning a gap hide it).
-      if (gapSet.has(maxPos)) {
-        cells += `<div class="gap-divider" data-gap="gap ${maxPos}" aria-label="Marker after stitch ${maxPos}"></div>`;
-      }
-    }
-
-    const tokenGroups = groupWrittenTokens(row);
-    const tokensHtml = tokenGroups.map(g => {
-      const isSelected = selection?.row === row.number && (
-        (selection.instruction !== undefined && g.instructions.includes(selection.instruction))
-        || g.positions.some(p => selectedPositions.has(p))
-      );
-      const isError = !isSelected && g.positions.some(p => errorPositions.has(p));
-      const isLineageHit = g.instructions.some(inst => lineageOps.has(`${row.number}:${inst}`));
-      const classes = [
-        'token-chip',
-        isSelected ? 'highlighted' : '',
-        isError ? 'error-highlight' : '',
-        isLineageHit ? 'lineage-hit' : '',
-      ].filter(Boolean).join(' ');
-      const uniquePos = [...new Set(g.positions)].sort((a, b) => a - b);
-
-      return `
-        <button
-          type="button"
-          class="${classes}"
-          data-action="select-token"
-          data-row="${row.number}"
-          data-instruction="${g.instructions[0]}"
-          data-positions="${uniquePos.join(',')}"
-          title="Maps to physical stitch ${uniquePos.join(', ')}"
-        >${esc(g.token)}</button>
-      `;
-    }).join('');
-
-    const lostTags = row.trace.lostGaps.map(l => (
-      `<span class="gap-lost-tag">Marker ${l.gap} lost across ${[...l.operation.inputs].sort((a, b) => a - b).join('–')}</span>`
-    )).join(' ');
-    const outGapsText = row.trace.outputGaps.length === 0
-      ? 'none'
-      : `after ${row.trace.outputGaps.join(', ')}`;
-    const gapInfo = row.trace.lostGaps.length
-      ? `${lostTags}${row.trace.outputGaps.length ? ` · Output gap: <strong>${outGapsText}</strong>` : ''}`
-      : `Output gap: <strong>${outGapsText}</strong>`;
-
-    const replacementNote = input?.replacement.trim()
-      ? ` · Replacement input marker: after ${esc(input.replacement.trim())}`
-      : '';
-
-    return `
-      <div class="diagram-row" data-diagram-row="${row.number}">
-        <div class="diagram-row-head">
-          <div>
-            <strong>Row ${row.number}</strong>
-            <span class="dir-pill">${dirLabel(row.trace.direction)}</span>
-            <span class="panel-note">In: ${row.trace.inputWidth} → Out: <strong>${row.trace.outputWidth}</strong>${replacementNote}</span>
-          </div>
-          <div>${gapInfo}</div>
-        </div>
-        <div class="diagram-scroll">
-          <div class="fabric-strip" role="group" aria-label="Row ${row.number} physical fabric order">
-            ${cells}
-          </div>
-        </div>
-        <div class="written-tokens">
-          <span class="written-tokens-label">Written (${dirLabel(row.trace.direction)}):</span>
-          ${tokensHtml}
-        </div>
-      </div>
-    `;
-  }).join('');
+  const rowsHtml = rows.map(row => renderFabricRowHtml(pattern, row, selection, repair, lineageOps)).join('');
 
   return `
     <div class="panel">

@@ -1,16 +1,25 @@
-import { EXAMPLES } from './core/examples';
 import { decodePatternHash, encodePatternHash, formatPlainReport, isValidSide, parsePatternJson, serializePatternJson } from './core/io';
 import type { Direction, Setup } from './core/model';
+import { renderBalanceAuditHtml } from './ui/balance';
 import { renderBaselineHtml } from './ui/baseline';
-import { renderDiagramHtml } from './ui/diagram';
-import { renderEditorHtml } from './ui/editor';
+import { renderChartStageHtml } from './ui/chart';
+import { renderEditorHtml, renderRowNavListHtml } from './ui/editor';
 import { esc } from './ui/escape';
+import { renderLineageHtml } from './ui/lineage';
+import { renderMarkerJourneyHtml } from './ui/marker-journey';
 import { buildLabPair } from './core/rule-lab';
 import { MAX_WITNESS_FILE_BYTES, buildFocusedWitnessCase, formatWitnessMarkdown, formatWitnessReport, isWitnessCaseEnvelope, parseWitnessCaseJson, serializeWitnessCase } from './core/witness-file';
 import type { OpAuditFilter } from './ui/op-audit';
+import { renderOpAuditHtml } from './ui/op-audit';
 import { renderBaselineWitnessHtml, renderPrintCardsHtml } from './ui/print';
 import { renderRepairHtml, renderVerdictsHtml } from './ui/results';
 import { normalizeRuleLabState, renderRuleLabHtml } from './ui/rule-lab';
+import {
+  renderInspectorTabsHtml,
+  renderMobileViewBarHtml,
+  renderToolbarHtml,
+  renderTourPanelHtml,
+} from './ui/workspace';
 import {
   addRowState,
   applyRepairState,
@@ -37,23 +46,9 @@ import {
   switchPlacementRuleState,
   traceStitchState,
   undoState,
+  type InspectorTab,
+  type MobileView,
 } from './ui/state';
-
-const CATEGORY_LABELS: Record<string, string> = {
-  demo: 'Judge demos',
-  repair: 'Repairs & conflicts',
-  'multi-row': 'Multi-row & marker loss',
-  'edge-cases': 'Controls & edge cases',
-  invalid: 'Invalid inputs',
-};
-
-const JUDGE_STEPS = [
-  { id: 'judge-switch-2-7', label: '1. Switch rule (2 & 7)' },
-  { id: 'eight-stitch-safe-repair', label: '2. Safe repair (3 & 7)' },
-  { id: 'downstream-marker-loss', label: '3. Blocked marker loss (3 rows)' },
-  { id: 'conflicting-local-rules', label: '4. Conflicting rules (gap 3)' },
-  { id: 'baseline-manual-edit', label: '5. Compare a manual edit' },
-];
 
 let state = createInitialState();
 let balanceAuditOpen = false;
@@ -72,29 +67,7 @@ if (window.location.hash.startsWith('#pattern=')) {
 const appEl = document.querySelector<HTMLDivElement>('#app');
 if (!appEl) throw new Error('Missing #app root element.');
 
-function renderPresetOptions(): string {
-  const groups = new Map<string, typeof EXAMPLES>();
-  for (const ex of EXAMPLES) {
-    const list = groups.get(ex.category) ?? [];
-    list.push(ex);
-    groups.set(ex.category, list);
-  }
-  const customOption = state.exampleId === ''
-    ? `<option value="" selected disabled>Custom edit</option>`
-    : '';
-  const grouped = [...groups.entries()].map(([cat, list]) => (
-    `<optgroup label="${esc(CATEGORY_LABELS[cat] ?? cat)}">${list.map(ex => (
-      `<option value="${ex.id}" ${ex.id === state.exampleId ? 'selected' : ''}>${esc(ex.label)}</option>`
-    )).join('')}</optgroup>`
-  )).join('');
-  return customOption + grouped;
-}
-
 function syncActiveRowAndPreset(): void {
-  for (const card of appEl!.querySelectorAll<HTMLElement>('[data-editor-row]')) {
-    const idx = Number(card.dataset.editorRow);
-    card.classList.toggle('active-row', idx === state.activeRowIndex);
-  }
   for (const stepBtn of appEl!.querySelectorAll<HTMLButtonElement>('[data-action="jump-example"]')) {
     stepBtn.classList.toggle('active', stepBtn.dataset.exampleId === state.exampleId);
   }
@@ -112,9 +85,63 @@ function syncActiveRowAndPreset(): void {
     }
     const meta = appEl!.querySelector<HTMLDivElement>('.preset-meta');
     if (meta) {
-      meta.innerHTML = `<span class="provenance-tag">Custom edit</span><span>Edited directly in the workspace.</span>`;
+      meta.innerHTML = '<span class="provenance-tag">Custom edit</span><span>Edited directly in the workspace.</span>';
     }
   }
+}
+
+function syncWorkspaceChrome(): void {
+  const grid = appEl!.querySelector<HTMLElement>('.workspace-grid');
+  if (grid) grid.dataset.mobileView = state.mobileView;
+  for (const btn of appEl!.querySelectorAll<HTMLButtonElement>('[data-action="mobile-view"]')) {
+    const active = btn.dataset.view === state.mobileView;
+    btn.classList.toggle('active', active);
+    btn.setAttribute('aria-pressed', String(active));
+  }
+  for (const btn of appEl!.querySelectorAll<HTMLButtonElement>('[data-action="switch-tab"]')) {
+    const active = btn.dataset.tab === state.inspectorTab;
+    btn.classList.toggle('active', active);
+    btn.setAttribute('aria-selected', String(active));
+    btn.tabIndex = active ? 0 : -1;
+    const panel = appEl!.querySelector<HTMLElement>(`#tab-panel-${btn.dataset.tab}`);
+    if (panel) panel.hidden = !active;
+  }
+}
+
+function syncRowNavigator(report: ReturnType<typeof evaluateState>['report']): void {
+  const navList = appEl!.querySelector<HTMLDivElement>('#row-nav-list');
+  if (navList) navList.innerHTML = renderRowNavListHtml(state.pattern, state.activeRowIndex, report);
+}
+
+function renderAuditSlotHtml(
+  report: ReturnType<typeof evaluateState>['report'],
+  lineage: ReturnType<typeof evaluateState>['lineage'],
+): string {
+  if (!report.rows.length) {
+    return `<div class="panel"><h2 class="panel-title">Audit &amp; trace</h2><p class="panel-note">Trace at least one valid row to inspect stitch lineage, balance math, and operation spans.</p></div>`;
+  }
+  return `
+    <div class="panel">
+      ${renderLineageHtml(report.rows, state.lineageTarget, lineage, state.lineageNotice)}
+      ${renderBalanceAuditHtml(report.rows, balanceAuditOpen)}
+      ${renderOpAuditHtml(state.pattern, report.rows, opAuditRowIndex, opAuditFilter, opAuditOpen)}
+    </div>
+  `;
+}
+
+function renderMarkerSlotHtml(
+  report: ReturnType<typeof evaluateState>['report'],
+  journeys: ReturnType<typeof evaluateState>['journeys'],
+  replacementPreview: ReturnType<typeof evaluateState>['replacementPreview'],
+): string {
+  if (!journeys.length) {
+    return `<div class="panel"><h2 class="panel-title">Marker journey</h2><p class="panel-note">Add a marker gap in Setup or a replacement marker on a row to trace its path across turns.</p></div>`;
+  }
+  return `
+    <div class="panel">
+      ${renderMarkerJourneyHtml(journeys, state.selectedMarkerId, report.rows, state.replacementTarget, replacementPreview)}
+    </div>
+  `;
 }
 
 function renderModals(
@@ -220,12 +247,17 @@ function syncHistoryButtons(): void {
 
 function renderOutputsOnly(): void {
   const { report, repair, effectiveRepairIndex, comparison, lineage, journeys, replacementPreview } = evaluateState(state);
+  const chartSlot = appEl!.querySelector<HTMLElement>('#chart-slot');
   const baselineSlot = appEl!.querySelector<HTMLDivElement>('#baseline-slot');
   const verdictSlot = appEl!.querySelector<HTMLDivElement>('#verdicts-slot');
-  const diagramSlot = appEl!.querySelector<HTMLDivElement>('#diagram-slot');
   const repairSlot = appEl!.querySelector<HTMLDivElement>('#repair-slot');
+  const markerSlot = appEl!.querySelector<HTMLDivElement>('#marker-slot');
+  const auditSlot = appEl!.querySelector<HTMLDivElement>('#audit-slot');
   const printSlot = appEl!.querySelector<HTMLDivElement>('#print-area');
 
+  if (chartSlot) {
+    chartSlot.innerHTML = renderChartStageHtml(state.pattern, report, state.activeRowIndex, state.selection, repair, lineage);
+  }
   if (baselineSlot) {
     baselineSlot.innerHTML = renderBaselineHtml(comparison, !report.stopped, state.selection, state.baselineNotice, state.pattern.rows.length);
   }
@@ -235,22 +267,14 @@ function renderOutputsOnly(): void {
       opOpen: opAuditOpen,
       opRowIndex: opAuditRowIndex,
       opFilter: opAuditFilter,
+      includeAudits: false,
     });
   }
-  if (diagramSlot) {
-    diagramSlot.innerHTML = renderDiagramHtml(
-      state.pattern,
-      report.rows,
-      state.selection,
-      repair,
-      state.lineageTarget,
-      lineage,
-      state.lineageNotice,
-      journeys,
-      state.selectedMarkerId,
-      state.replacementTarget,
-      replacementPreview,
-    );
+  if (markerSlot) {
+    markerSlot.innerHTML = renderMarkerSlotHtml(report, journeys, replacementPreview);
+  }
+  if (auditSlot) {
+    auditSlot.innerHTML = renderAuditSlotHtml(report, lineage);
   }
   if (repairSlot) repairSlot.innerHTML = renderRepairHtml(report, effectiveRepairIndex, state.preserve, repair);
   if (printSlot) {
@@ -258,60 +282,44 @@ function renderOutputsOnly(): void {
       ? renderBaselineWitnessHtml(state.baseline, state.pattern, report, comparison)
       : renderPrintCardsHtml(state.pattern, report, repair);
   }
+  syncRowNavigator(report);
+  syncWorkspaceChrome();
   syncActiveRowAndPreset();
   syncHistoryButtons();
   renderModals(report, repair, comparison);
 }
 
 function renderFull(): void {
-  const currentExample = EXAMPLES.find(e => e.id === state.exampleId);
-  const metaHtml = currentExample
-    ? `
-      <span class="provenance-tag ${currentExample.provenance.startsWith('Published') ? 'sourced' : ''}">${esc(currentExample.provenance)}</span>
-      <span>${esc(currentExample.summary)}</span>
-    `
-    : `<span class="provenance-tag">Custom edit</span><span>Edited directly in the workspace.</span>`;
-
-  const judgeStepsHtml = JUDGE_STEPS.map(step => (
-    `<button type="button" class="judge-step ${step.id === state.exampleId ? 'active' : ''}" data-action="jump-example" data-example-id="${step.id}">${esc(step.label)}</button>`
-  )).join('');
-
+  const { report } = evaluateState(state);
   appEl!.innerHTML = `
     <div class="app-shell">
-      <header class="masthead">
-        <div class="brand">
-          <h1>Pattern Witness</h1>
-          <p class="subtitle">Check where flat single-crochet rows widen around a stitch marker or at both edges — without trusting row counts alone.</p>
-        </div>
-        <div class="masthead-actions">
-          <button type="button" class="btn btn-small" data-action="undo" ${state.past.length ? '' : 'disabled'} title="Undo last change">Undo</button>
-          <button type="button" class="btn btn-small" data-action="redo" ${state.future.length ? '' : 'disabled'} title="Redo change">Redo</button>
-          <button type="button" class="btn" data-action="new-swatch">New swatch</button>
-          <button type="button" class="btn" data-action="open-rule-lab">Rule Lab</button>
-          <button type="button" class="btn" data-action="open-json">Import / export JSON</button>
-          <button type="button" class="btn" data-action="open-print">Print sampler card</button>
-          <button type="button" class="btn" data-action="reset-example">Reset example</button>
-        </div>
-      </header>
+      <a class="skip-link" href="#chart-slot">Skip to stitch chart</a>
+      ${renderToolbarHtml(state.exampleId, state.tourOpen, state.past.length > 0, state.future.length > 0)}
+      ${renderTourPanelHtml(state.exampleId, state.tourOpen)}
+      ${renderMobileViewBarHtml(state.mobileView)}
 
-      <section class="preset-bar" aria-label="Sample patterns">
-        <label for="example-select">Example</label>
-        <select id="example-select" data-field="example">${renderPresetOptions()}</select>
-        <div class="preset-meta">${metaHtml}</div>
-      </section>
-
-      <nav class="judge-bar" aria-label="60-second judge tour">
-        <span class="judge-bar-label">60s judge tour</span>
-        ${judgeStepsHtml}
-      </nav>
-
-      <main class="workspace-grid">
-        <section id="editor-slot">${renderEditorHtml(state.pattern, state.activeRowIndex)}</section>
-        <section>
-          <div id="baseline-slot"></div>
-          <div id="verdicts-slot"></div>
-          <div id="diagram-slot"></div>
-          <div id="repair-slot"></div>
+      <main class="workspace-grid" data-mobile-view="${state.mobileView}">
+        <section id="editor-slot" class="col-editor" aria-label="Pattern setup and row editor">
+          ${renderEditorHtml(state.pattern, state.activeRowIndex, report)}
+        </section>
+        <section id="chart-slot" class="col-chart" tabindex="-1" aria-label="Physical stitch chart"></section>
+        <section id="inspector-slot" class="col-inspector" aria-label="Inspector">
+          ${renderInspectorTabsHtml(state.inspectorTab)}
+          <div id="tab-panel-checks" class="inspector-panel" role="tabpanel" aria-labelledby="inspector-tab-checks" ${state.inspectorTab === 'checks' ? '' : 'hidden'}>
+            <div id="verdicts-slot"></div>
+          </div>
+          <div id="tab-panel-compare" class="inspector-panel" role="tabpanel" aria-labelledby="inspector-tab-compare" ${state.inspectorTab === 'compare' ? '' : 'hidden'}>
+            <div id="baseline-slot"></div>
+          </div>
+          <div id="tab-panel-repair" class="inspector-panel" role="tabpanel" aria-labelledby="inspector-tab-repair" ${state.inspectorTab === 'repair' ? '' : 'hidden'}>
+            <div id="repair-slot"></div>
+          </div>
+          <div id="tab-panel-marker" class="inspector-panel" role="tabpanel" aria-labelledby="inspector-tab-marker" ${state.inspectorTab === 'marker' ? '' : 'hidden'}>
+            <div id="marker-slot"></div>
+          </div>
+          <div id="tab-panel-audit" class="inspector-panel" role="tabpanel" aria-labelledby="inspector-tab-audit" ${state.inspectorTab === 'audit' ? '' : 'hidden'}>
+            <div id="audit-slot"></div>
+          </div>
         </section>
       </main>
 
@@ -566,6 +574,33 @@ function runReplacementPreview(): void {
 
 appEl.addEventListener('keydown', event => {
   const target = event.target as HTMLElement;
+  if (target.getAttribute('role') === 'tab' && ['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) {
+    const tabs = [...appEl!.querySelectorAll<HTMLButtonElement>('[role="tab"]')];
+    const current = tabs.indexOf(target as HTMLButtonElement);
+    if (current !== -1) {
+      event.preventDefault();
+      const nextIdx = event.key === 'Home' ? 0
+        : event.key === 'End' ? tabs.length - 1
+          : event.key === 'ArrowRight' ? (current + 1) % tabs.length
+            : (current - 1 + tabs.length) % tabs.length;
+      const nextTab = tabs[nextIdx];
+      state = { ...state, inspectorTab: nextTab.dataset.tab as InspectorTab };
+      syncWorkspaceChrome();
+      nextTab.focus();
+    }
+    return;
+  }
+  if (event.key === 'Escape' && state.tourOpen && target.closest('#judge-tour-panel')) {
+    state = { ...state, tourOpen: false };
+    const panel = appEl!.querySelector<HTMLElement>('#judge-tour-panel');
+    const toggle = appEl!.querySelector<HTMLButtonElement>('[data-action="toggle-tour"]');
+    if (panel) panel.hidden = true;
+    if (toggle) {
+      toggle.setAttribute('aria-expanded', 'false');
+      toggle.focus();
+    }
+    return;
+  }
   if (event.key === 'Enter' && target.id === 'lineage-output-input') {
     event.preventDefault();
     runLineageTrace();
@@ -580,7 +615,31 @@ appEl.addEventListener('click', event => {
   if (!button) return;
   const action = button.dataset.action;
 
-  if (action === 'undo') {
+  if (action === 'toggle-tour') {
+    state = { ...state, tourOpen: !state.tourOpen };
+    const panel = appEl!.querySelector<HTMLElement>('#judge-tour-panel');
+    if (panel) panel.hidden = !state.tourOpen;
+    button.setAttribute('aria-expanded', String(state.tourOpen));
+  } else if (action === 'switch-tab' && button.dataset.tab) {
+    state = { ...state, inspectorTab: button.dataset.tab as InspectorTab };
+    syncWorkspaceChrome();
+    appEl!.querySelector<HTMLButtonElement>(`#inspector-tab-${state.inspectorTab}`)?.focus({ preventScroll: true });
+  } else if (action === 'mobile-view' && button.dataset.view) {
+    const view = button.dataset.view as MobileView;
+    const inspectorTab = view === 'compare' ? 'compare' : state.inspectorTab === 'compare' ? 'checks' : state.inspectorTab;
+    state = { ...state, mobileView: view, inspectorTab };
+    syncWorkspaceChrome();
+  } else if (action === 'select-row') {
+    const idx = Math.min(Math.max(0, Number(button.dataset.index)), Math.max(0, state.pattern.rows.length - 1));
+    state = { ...state, activeRowIndex: idx, repairRowIndex: idx };
+    renderFull();
+    const rowBtn = appEl!.querySelector<HTMLButtonElement>(`#row-nav-list [data-action="select-row"][data-index="${idx}"]`);
+    if (button.closest('#chart-slot')) {
+      appEl!.querySelector<HTMLButtonElement>(`#chart-slot [data-action="select-row"]:not(:disabled)`)?.focus({ preventScroll: true });
+    } else {
+      rowBtn?.focus({ preventScroll: true });
+    }
+  } else if (action === 'undo') {
     state = undoState(state);
     renderFull();
   } else if (action === 'redo') {
@@ -622,7 +681,13 @@ appEl.addEventListener('click', event => {
       ? button.dataset.positions.split(',').map(Number).filter(n => !Number.isNaN(n))
       : [];
     const instruction = button.dataset.instruction ? Number(button.dataset.instruction) : undefined;
+    const prevRow = state.activeRowIndex;
     state = selectStitchState(state, { row, positions, instruction, findingIndex: fi, source: 'finding' });
+    if (prevRow !== state.activeRowIndex) {
+      const { report } = evaluateState(state);
+      const editorSlot = appEl!.querySelector<HTMLElement>('#editor-slot');
+      if (editorSlot) editorSlot.innerHTML = renderEditorHtml(state.pattern, state.activeRowIndex, report);
+    }
     renderOutputsOnly();
     appEl!.querySelector<HTMLButtonElement>(`${slot} [data-action="select-finding"][data-row="${row}"][data-finding-index="${fi}"]`)?.focus({ preventScroll: true });
     const cell = appEl!.querySelector<HTMLElement>(`[data-diagram-row="${row}"] .fabric-cell.highlighted`);
@@ -639,7 +704,13 @@ appEl.addEventListener('click', event => {
     const positions = button.dataset.positions
       ? button.dataset.positions.split(',').map(Number).filter(n => !Number.isNaN(n))
       : [];
+    const prevRow = state.activeRowIndex;
     state = selectStitchState(state, { row, positions, instruction, source: action === 'select-cell' ? 'diagram' : 'token' });
+    if (prevRow !== state.activeRowIndex) {
+      const { report } = evaluateState(state);
+      const editorSlot = appEl!.querySelector<HTMLElement>('#editor-slot');
+      if (editorSlot) editorSlot.innerHTML = renderEditorHtml(state.pattern, state.activeRowIndex, report);
+    }
     renderOutputsOnly();
     if (button.classList.contains('lineage-step-btn')) {
       appEl!.querySelector<HTMLElement>(`.lineage-step-btn[data-row="${row}"][data-instruction="${instruction}"]`)
