@@ -73,3 +73,9 @@ Independent cold-start reviews were conducted across Core/CLI, UI/Browser/Mutati
 - **Designer workflow evaluation**: Remains **unmeasured** (no formal usability or time-savings trial with pattern designers/tech editors was run).
 - **Scope boundaries**: Multi-row intent contracts, mixed shaping footprints (`inc3`/`dec` within intent targets or bounded alternative search), and non-single-crochet/circular/counted-chain notation remain outside v1 scope and deferred post-event.
 - **Working tree hygiene**: 7 tracked files with local harness/preservation edits and the untracked local Vibe Coding Toolkit directories/files remain intentionally unstaged outside tracked commits.
+
+## 6. Follow-up on the release candidate
+
+The separate browser rehearsal on `686972d` reproduced three issues that the original suite missed. Undo restored the pattern while retaining an imported target. A pending witness read could replace the draft and dismiss a newer Intent Test preview. A leading UTF-8 BOM prevented legacy browser uploads that the CLI accepted.
+
+The fixes make an Intent Test load restore its target, editor fields, and selected row with the pattern on Undo and Redo. File controls share a single latest read, with cancellation scoped to its control. Fatal UTF-8 decoding strips a leading BOM for legacy pattern and witness uploads and preserves it for Intent Test validation. The unit and production browser suites exercise these cases.

@@ -138,7 +138,7 @@ Antigravity (Gemini Helium) assisted with the existing implementation, including
 
 Codex reviewed Antigravity's witness, added Chromium PDF pagination checks and fixed the print stylesheet. Codex also reviewed stitch tracing and fixed how the picker handles invalid output positions and retains keyboard focus. For replayable witness files, Codex reviewed the round-trip and made the download enforce the reopen limit.
 
-Codex reviewed the placement, marker preview, and audit changes. It added regression checks and fixed stale preview application, loss attribution, operation audit coordinates and focus, errata wording, and witness CLI output over pipes.
+Codex reviewed the placement, marker preview, and audit changes. It added regression checks and fixed stale preview application, loss attribution, operation audit coordinates and focus, errata wording, and witness CLI output over pipes. In the competition release review, Codex reproduced and fixed target restoration in Undo and Redo, stale reads across file controls, and legacy UTF-8 BOM compatibility.
 
 Antigravity also redesigned the workspace around a sticky physical stitch chart with a warm off-white, teal, and amber WCAG 2.2-checked palette, opt-in Judge tour, keyboard-navigable inspector tabs, and mobile `Inspect`/`Edit`/`Compare` views; added session-only **Expected increase positions** and the **Aligned physical ruler (Before vs. After)** baseline comparison; added unit, browser (`390px`/`320px`), and mutation coverage (`21/21`), and captured before/after Chromium screenshots locally for visual verification.
 

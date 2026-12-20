@@ -262,6 +262,8 @@ try {
   ]);
   const witnessPath = await download.path();
   assert.ok(witnessPath, 'Expected downloaded witness file path');
+  const { readFileSync } = await import('node:fs');
+  const bom = Buffer.from([0xef, 0xbb, 0xbf]);
   const freshContext = await browser.newContext({ viewport: { width: 1440, height: 1000 }, serviceWorkers: 'block' });
   const freshPage = await freshContext.newPage();
   const freshErrors = [];
@@ -275,7 +277,10 @@ try {
   await freshPage.goto(url);
   await freshPage.locator('#inspector-tab-compare').click();
   const freshBaseline = freshPage.locator('#baseline-slot');
-  await freshBaseline.locator('input[data-field="witness-file"]').setInputFiles(witnessPath);
+  await freshBaseline.locator('input[data-field="witness-file"]').setInputFiles({
+    name: 'witness-bom.json', mimeType: 'application/json',
+    buffer: Buffer.concat([bom, readFileSync(witnessPath)]),
+  });
   await freshBaseline.locator('[data-baseline-status="compared"]').waitFor();
   assert.match(await freshBaseline.innerText(), /All output counts match the baseline/);
   assert.match(await freshBaseline.innerText(), /First new consequence in row 2/);
@@ -643,7 +648,6 @@ try {
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
 
   // Phase C: Intent Test save/open, preview-before-load, explicit load, undo/redo, guided mismatch, invalid/unavailable preservation, async race, RTL, and 1440/390/320 layouts.
-  const { readFileSync } = await import('node:fs');
   await page.setViewportSize({ width: 1440, height: 900 });
   await demo('judge-switch-2-7');
   await tab('checks');
@@ -692,6 +696,10 @@ try {
   await intentPage.locator('#inspector-tab-compare').click();
   await intentPage.locator('#baseline-slot').getByRole('button', { name: 'Pin baseline' }).click();
   await intentPage.locator('#inspector-tab-checks').click();
+  const priorTarget = intentPage.locator('#expected-inc-input');
+  await priorTarget.fill('1, 8');
+  await priorTarget.press('Enter');
+  await intentPage.locator('[data-expected-inc-status="mismatch"]').waitFor();
   await intentPage.locator('input[data-field="intent-file"]').setInputFiles(intentPath);
   const matchPreview = intentPage.locator('[data-intent-preview="match"]');
   await matchPreview.waitFor();
@@ -707,14 +715,15 @@ try {
   await intentPage.locator('#inspector-tab-compare').click();
   await intentPage.locator('#baseline-slot').getByRole('button', { name: 'Pin baseline' }).waitFor();
   await intentPage.locator('#inspector-tab-checks').click();
-  // Single-step Undo restores prior pattern, and Redo restores loaded intent test pattern (with reconfirm per rowIds history semantics).
+  // Undo and Redo restore the pattern and its confirmed target together.
   await intentPage.getByRole('button', { name: 'Undo', exact: true }).click();
   assert.equal(await intentPage.locator('[data-field="row-text"][data-index="0"]').inputValue(), priorRowText);
+  await intentPage.locator('[data-expected-inc-status="mismatch"]').waitFor({ timeout: 3000 });
+  assert.equal(await priorTarget.inputValue(), '1, 8');
   await intentPage.getByRole('button', { name: 'Redo', exact: true }).click();
   assert.equal(await intentPage.locator('[data-field="row-text"][data-index="0"]').inputValue(), 'sc inc 4sc inc sc');
-  await intentPage.locator('[data-expected-inc-status="reconfirm"]').waitFor();
-  await intentPage.getByRole('button', { name: 'Reconfirm for Row 1', exact: true }).click();
-  await intentPage.locator('[data-expected-inc-status="match"]').waitFor();
+  await intentPage.locator('[data-expected-inc-status="match"]').waitFor({ timeout: 3000 });
+  assert.equal(await priorTarget.inputValue(), '2, 7');
   assert.deepEqual(intentErrors, []);
   await intentCtx.close();
   console.log('PASS: Intent Test download reopens in fresh context with preview-before-load, explicit load, baseline clear, and undo/redo');
@@ -807,6 +816,24 @@ try {
     });
     assert.equal(await page.locator('[data-intent-preview]').count(), 0);
     assert.equal(await rowText.inputValue(), '2sc inc 2sc inc 2sc');
+
+    const witnessPattern = JSON.parse(validMatchRaw).pattern;
+    await tab('compare');
+    await page.locator('input[data-field="witness-file"]').setInputFiles({
+      name: 'delayed-a.json', mimeType: 'application/json',
+      buffer: Buffer.from(JSON.stringify({ format: 'pattern-witness-case', version: 1, baseline: witnessPattern, draft: witnessPattern })),
+    });
+    await tab('checks');
+    await intentInput.setInputFiles({ name: 'newer-intent.json', mimeType: 'application/json', buffer: Buffer.from(validMatchRaw) });
+    await page.locator('[data-intent-preview="match"]').waitFor();
+    await page.evaluate(async () => {
+      const finishWitnessRead = globalThis.__delayedResolvers.shift();
+      if (!finishWitnessRead) throw new Error('Expected a delayed witness read');
+      await finishWitnessRead();
+    });
+    assert.equal(await rowText.inputValue(), '2sc inc 2sc inc 2sc');
+    assert.match(await page.locator('[data-intent-preview="match"]').innerText(), /newer-intent\.json/);
+    await page.locator('[data-action="cancel-load-intent"]').click();
   } finally {
     await page.evaluate(() => {
       if (globalThis.__origArrayBuffer) {
@@ -816,7 +843,22 @@ try {
       }
     });
   }
-  console.log('PASS: deterministic delayed File A async race does not overwrite File B or edited draft');
+  const legacyPattern = JSON.parse(validMatchRaw).pattern;
+  await page.locator('[data-action="open-json"]').click();
+  await page.locator('[data-field="json-file"]').setInputFiles({
+    name: 'legacy-bom.json', mimeType: 'application/json',
+    buffer: Buffer.concat([bom, Buffer.from(JSON.stringify(legacyPattern))]),
+  });
+  await page.locator('[data-action="close-json"]').waitFor({ state: 'hidden', timeout: 3000 });
+  assert.equal(await rowText.inputValue(), 'sc inc 4sc inc sc');
+  await intentInput.setInputFiles({
+    name: 'intent-bom.json', mimeType: 'application/json',
+    buffer: Buffer.concat([bom, Buffer.from(validMatchRaw)]),
+  });
+  await badPreview.waitFor();
+  assert.match(await badPreview.innerText(), /UTF-8 BOM/);
+  await badPreview.locator('[data-action="cancel-load-intent"]').click();
+  console.log('PASS: stale imports are ignored across controls; legacy JSON loads with a BOM and Intent Test rejects it');
 
   // RTL [2, 6] intent test reopen -> matches physical [2, 6].
   const rtlIntent = {

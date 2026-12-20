@@ -14,11 +14,12 @@ function formatByteLimit(maxBytes: number): string {
 
 /**
  * Reads an untrusted browser File within a strict byte ceiling and decodes it as fatal UTF-8.
- * Preserves any leading UTF-8 BOM (`ignoreBOM: true`) so downstream JSON checks reject BOM-prefixed JSON.
+ * Intent Test imports preserve a leading BOM for validation. Legacy JSON uploads strip it.
  */
 export async function readBoundedUtf8File(
   file: BoundedFileInput,
   maxBytes: number,
+  bom: 'preserve-bom' | 'strip-bom' = 'preserve-bom',
 ): Promise<BoundedUtf8ReadResult> {
   if (!Number.isFinite(file.size) || file.size < 0 || file.size > maxBytes) {
     return { error: `Selected file exceeds the ${formatByteLimit(maxBytes)} import limit.` };
@@ -36,7 +37,7 @@ export async function readBoundedUtf8File(
   }
 
   try {
-    const text = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(buffer);
+    const text = new TextDecoder('utf-8', { fatal: true, ignoreBOM: bom === 'preserve-bom' }).decode(buffer);
     return { text };
   } catch {
     return { error: 'Selected file is not valid UTF-8 text.' };
@@ -44,30 +45,30 @@ export async function readBoundedUtf8File(
 }
 
 interface GuardEntry {
+  channel: ImportChannel;
   token: number;
   draftEpoch: number;
 }
 
 /**
- * Guards async file imports per channel against stale completion, cancellation, and draft edits.
+ * All file controls share the draft, so only the latest initiated read can apply.
  */
 export class ImportGuard {
   private nextToken = 1;
-  private readonly active = new Map<ImportChannel, GuardEntry>();
+  private active: GuardEntry | undefined;
 
   begin(channel: ImportChannel, draftEpoch = 0): number {
     const token = this.nextToken++;
-    this.active.set(channel, { token, draftEpoch });
+    this.active = { channel, token, draftEpoch };
     return token;
   }
 
   isCurrent(channel: ImportChannel, token: number, draftEpoch = 0): boolean {
-    const entry = this.active.get(channel);
-    return entry !== undefined && entry.token === token && entry.draftEpoch === draftEpoch;
+    return this.active?.channel === channel && this.active.token === token && this.active.draftEpoch === draftEpoch;
   }
 
   cancel(channel: ImportChannel): void {
-    this.active.delete(channel);
+    if (this.active?.channel === channel) this.active = undefined;
   }
 }
 

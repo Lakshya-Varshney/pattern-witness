@@ -149,7 +149,7 @@ describe('intent test UI helpers and state transitions', () => {
     expect(panelHtml).not.toContain('data-action="confirm-load-intent"');
   });
 
-  it('loads intent tests as one undoable transition clearing baseline, bumping draftEpoch, and restoring prior rowIds', () => {
+  it('restores the correct intent target when undoing and redoing an import', () => {
     let before = createInitialState('downstream-marker-loss');
     before = pinBaselineState(before);
     before = setExpectedIncreasesState(before, 0, '1, 5');
@@ -187,15 +187,21 @@ describe('intent test UI helpers and state transitions', () => {
     // Build check succeeds on loaded pattern.
     expect(buildIntentTestEnvelope(loaded.pattern, 1, [2, 6])).not.toHaveProperty('error');
 
-    // Undo restores prior pattern and rowIds in a single step.
+    // The target and its editor fields belong to the same import transaction.
     const undone = undoState(loaded);
     expect(undone.pattern).toEqual(priorPattern);
     expect(undone.rowIds).toEqual(priorRowIds);
+    expect(undone.expectedIncreases).toEqual(before.expectedIncreases);
+    expect(undone.expectedIncreaseDraftRaw).toEqual(before.expectedIncreaseDraftRaw);
+    expect(undone.expectedIncreaseErrors).toEqual(before.expectedIncreaseErrors);
     expect(undone.past).toEqual(before.past);
 
     const redone = redoState(undone);
     expect(redone.pattern).toEqual(loaded.pattern);
     expect(redone.rowIds).toEqual(loaded.rowIds);
+    expect(redone.expectedIncreases).toEqual(loaded.expectedIncreases);
+    expect(redone.expectedIncreaseDraftRaw).toEqual({});
+    expect(redone.expectedIncreaseErrors).toEqual({});
 
     // Defense-in-depth: if an envelope had mismatched bound width vs traced row width, target flags needsReconfirm.
     const mismatchedWidthEnv = makeEnvelope({ width: '6', marker: '' }, { text: '6sc', expected: '6', mirror: false }, { inputWidth: 8, increases: [2] });

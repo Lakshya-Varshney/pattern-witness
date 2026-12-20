@@ -636,7 +636,7 @@ async function handleFileImport(
   if (!file) return;
   const token = importGuard.begin(channel, state.draftEpoch);
   try {
-    const read = await readBoundedUtf8File(file, maxBytes);
+    const read = await readBoundedUtf8File(file, maxBytes, channel === 'intent' ? 'preserve-bom' : 'strip-bom');
     if (!importGuard.isCurrent(channel, token, state.draftEpoch)) return;
     if ('error' in read) onError(file, read.error);
     else onText(file, read.text);

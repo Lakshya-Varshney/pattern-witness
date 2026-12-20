@@ -30,9 +30,15 @@ const MAX_HISTORY = 50;
 export type InspectorTab = 'checks' | 'compare' | 'repair' | 'marker' | 'audit';
 export type MobileView = 'inspect' | 'edit' | 'compare';
 
+type IntentHistory = Omit<ExpectedIncreaseSlice, 'rowIds'> & {
+  activeRowIndex: number;
+  repairRowIndex: number;
+};
+
 interface HistoryEntry {
   pattern: PatternInput;
   rowIds: string[];
+  intent?: IntentHistory;
 }
 
 export interface AppState extends ExpectedIncreaseSlice {
@@ -78,12 +84,33 @@ export interface EvaluatedState {
   replacementPreview: ReplacementPreview | null;
 }
 
-function takeHistoryEntry(state: AppState): HistoryEntry {
-  return { pattern: clonePattern(state.pattern), rowIds: [...state.rowIds] };
+function takeHistoryEntry(state: AppState, includeIntent = false): HistoryEntry {
+  const entry: HistoryEntry = { pattern: clonePattern(state.pattern), rowIds: [...state.rowIds] };
+  if (includeIntent) {
+    entry.intent = {
+      expectedIncreases: state.expectedIncreases,
+      expectedIncreaseDraftRaw: state.expectedIncreaseDraftRaw,
+      expectedIncreaseErrors: state.expectedIncreaseErrors,
+      activeRowIndex: state.activeRowIndex,
+      repairRowIndex: state.repairRowIndex,
+    };
+  }
+  return entry;
 }
 
-function pushHistory(state: AppState): Pick<AppState, 'past' | 'future'> {
-  return { past: [...state.past, takeHistoryEntry(state)].slice(-MAX_HISTORY), future: [] };
+function pushHistory(state: AppState, includeIntent = false): Pick<AppState, 'past' | 'future'> {
+  return { past: [...state.past, takeHistoryEntry(state, includeIntent)].slice(-MAX_HISTORY), future: [] };
+}
+
+function restoreHistoryFields(state: AppState, { pattern, rowIds, intent }: HistoryEntry): ExpectedIncreaseSlice & IntentHistory {
+  if (intent) return { rowIds, ...intent };
+
+  const lastRow = Math.max(0, pattern.rows.length - 1);
+  return {
+    ...reconcileExpectedIncreases(pattern, state, rowIds),
+    activeRowIndex: Math.min(state.activeRowIndex, lastRow),
+    repairRowIndex: Math.min(state.repairRowIndex, lastRow),
+  };
 }
 
 function bumpDraft(state: AppState): Pick<AppState, 'draftEpoch' | 'pendingIntentPreview' | 'alternativesResult' | 'selectedAlternativeIndex'> {
@@ -244,43 +271,39 @@ export function openWitnessCaseState(state: AppState, baseline: BaselineSnapshot
 
 export function undoState(state: AppState): AppState {
   if (!state.past.length) return state;
-  const { pattern: previous, rowIds } = state.past[state.past.length - 1];
+  const entry = state.past[state.past.length - 1];
   const past = state.past.slice(0, -1);
-  const future = [takeHistoryEntry(state), ...state.future].slice(0, MAX_HISTORY);
+  const future = [takeHistoryEntry(state, entry.intent !== undefined), ...state.future].slice(0, MAX_HISTORY);
   return pruneInvalidLineage({
     ...state,
-    ...reconcileExpectedIncreases(previous, state, rowIds),
+    ...restoreHistoryFields(state, entry),
     ...bumpDraft(state),
     exampleId: '',
-    pattern: clonePattern(previous),
+    pattern: clonePattern(entry.pattern),
     past,
     future,
     selection: null,
     copyNotice: '',
     replacementTarget: null,
-    activeRowIndex: Math.min(state.activeRowIndex, Math.max(0, previous.rows.length - 1)),
-    repairRowIndex: Math.min(state.repairRowIndex, Math.max(0, previous.rows.length - 1)),
   });
 }
 
 export function redoState(state: AppState): AppState {
   if (!state.future.length) return state;
-  const { pattern: next, rowIds } = state.future[0];
+  const entry = state.future[0];
   const future = state.future.slice(1);
-  const past = [...state.past, takeHistoryEntry(state)].slice(-MAX_HISTORY);
+  const past = [...state.past, takeHistoryEntry(state, entry.intent !== undefined)].slice(-MAX_HISTORY);
   return pruneInvalidLineage({
     ...state,
-    ...reconcileExpectedIncreases(next, state, rowIds),
+    ...restoreHistoryFields(state, entry),
     ...bumpDraft(state),
     exampleId: '',
-    pattern: clonePattern(next),
+    pattern: clonePattern(entry.pattern),
     past,
     future,
     selection: null,
     copyNotice: '',
     replacementTarget: null,
-    activeRowIndex: Math.min(state.activeRowIndex, Math.max(0, next.rows.length - 1)),
-    repairRowIndex: Math.min(state.repairRowIndex, Math.max(0, next.rows.length - 1)),
   });
 }
 
@@ -394,7 +417,8 @@ export function loadIntentTestState(state: AppState, intentTest: IntentTestEnvel
   };
   return {
     ...state,
-    ...pushHistory(state),
+    // Loading an intent replaces the session target as well as the pattern.
+    ...pushHistory(state, true),
     ...bumpDraft(state),
     rowIds,
     expectedIncreases: { [activeRowIndex]: confirmedTarget },

@@ -79,7 +79,9 @@ describe('readBoundedUtf8File hardening', () => {
     if (!('text' in read)) return;
     expect(read.text.startsWith('\uFEFF')).toBe(true);
     expect(parseIntentTestJson(read.text)).toEqual({ error: 'Intent test JSON must not start with a UTF-8 BOM.' });
-    expect('error' in parsePatternJson(read.text)).toBe(true);
+    const legacyRead = await readBoundedUtf8File(bomFile, 4096, 'strip-bom');
+    expect(legacyRead).toEqual({ text: new TextDecoder().decode(jsonBytes) });
+    if ('text' in legacyRead) expect(parsePatternJson(legacyRead.text)).toHaveProperty('pattern');
   });
 
   it('reads valid UTF-8 text within limit and handles arrayBuffer() read failures', async () => {
@@ -113,11 +115,14 @@ describe('ImportGuard async race, cancellation, and draftEpoch invalidation', ()
     expect(guard.isCurrent('intent', tokenA, state.draftEpoch)).toBe(false);
     expect(guard.isCurrent('intent', tokenB, state.draftEpoch)).toBe(true);
 
-    // Independent channels remain isolated until cancelled.
+    // All import controls share the draft, so superseding a read also works across channels.
     const witnessToken = guard.begin('witness', state.draftEpoch);
+    expect(guard.isCurrent('intent', tokenB, state.draftEpoch)).toBe(false);
     guard.cancel('intent');
     expect(guard.isCurrent('intent', tokenB, state.draftEpoch)).toBe(false);
     expect(guard.isCurrent('witness', witnessToken, state.draftEpoch)).toBe(true);
+    guard.cancel('witness');
+    expect(guard.isCurrent('witness', witnessToken, state.draftEpoch)).toBe(false);
 
     // Draft mutations bump draftEpoch and invalidate in-flight reads.
     const beforeEdit = state.draftEpoch;
