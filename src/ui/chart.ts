@@ -1,3 +1,4 @@
+import type { AlternativeReplayOutcome } from '../core/alternative-replay';
 import type { StitchLineage } from '../core/lineage';
 import type { CheckedRow, PatternInput, Report, Stitch, Verdict } from '../core/model';
 import { formatToken } from '../core/parse';
@@ -9,6 +10,8 @@ import { dirLabel, esc } from './escape';
 export interface ChartAlternativePreview {
   row: number;
   alternative: PlacementAlternative;
+  replay?: AlternativeReplayOutcome;
+  consequenceFocused?: boolean;
 }
 
 const VERDICT_SYMBOL: Record<Verdict, string> = {
@@ -90,6 +93,33 @@ function renderAlternativeChartPreviewHtml(preview: ChartAlternativePreview): st
   const rem = alt.changedPositions.removed.map(p => `#${p}`).join(', ') || 'none';
   const add = alt.changedPositions.added.map(p => `#${p}`).join(', ') || 'none';
 
+  let downstreamHtml = '';
+  const fc = preview.replay?.status === 'regression' ? preview.replay.firstConsequence : null;
+  if (preview.consequenceFocused && preview.replay?.status === 'regression' && fc?.candidateRow && fc.finding?.operation) {
+    const op = fc.finding.operation;
+    const sortedPos = [...op.inputs].sort((a, b) => a - b);
+    const candSelection: Selection = {
+      row: fc.candidateRow.number,
+      positions: sortedPos,
+      instruction: op.instruction,
+      source: 'finding',
+    };
+    const originText = fc.finding.markerOrigin
+      ? ` · origin ${fc.finding.markerOrigin.row === 0 ? `foundation gap ${fc.finding.markerOrigin.gap}` : `row ${fc.finding.markerOrigin.row} gap ${fc.finding.markerOrigin.gap}`}`
+      : '';
+    const gapText = fc.previousGap !== null && fc.candidateGap !== null
+      ? ` · gap ${fc.previousGap} → ${fc.candidateGap}`
+      : '';
+    downstreamHtml = `
+      <div class="alt-downstream-preview" data-alt-downstream-row="${fc.candidateRow.number}">
+        <div class="alt-preview-banner alt-downstream-banner" role="status">
+          Candidate downstream Row ${fc.candidateRow.number} — token <code>${esc(formatToken(op.source.token))}</code> (instr #${op.instruction}), physical ${sortedPos.join('–')}${esc(originText)}${esc(gapText)}
+        </div>
+        ${renderFabricRowHtml(preview.replay.candidatePattern, fc.candidateRow, candSelection, null, new Set(), { prominent: false })}
+      </div>
+    `;
+  }
+
   return `
     <div class="alt-chart-preview" data-alt-chart-preview="${alt.positions.join(',')}" role="region" aria-label="Read-only alternative placement preview">
       <div class="alt-preview-banner" role="status">
@@ -115,6 +145,7 @@ function renderAlternativeChartPreviewHtml(preview: ChartAlternativePreview): st
           ${tokensHtml}
         </div>
       </div>
+      ${downstreamHtml}
     </div>
   `;
 }

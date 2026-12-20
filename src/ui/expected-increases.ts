@@ -4,7 +4,7 @@ import { formatToken } from '../core/parse';
 import type { Selection } from './diagram';
 import { esc } from './escape';
 import type { ExpectedIncreaseTarget, PendingIntentPreview } from './expected-state';
-import { canSaveIntentTest, renderIntentPreviewHtml, renderIntentTestActionsHtml } from './intent-test';
+import { canSaveIntentTest, checkSaveAllTargets, renderIntentPreviewHtml, renderIntentTestActionsHtml } from './intent-test';
 
 export function renderExpectedIncreasesHtml(
   rowNumber: number,
@@ -15,6 +15,10 @@ export function renderExpectedIncreasesHtml(
   selection: Selection | null,
   reportStopped = false,
   pendingIntentPreview: PendingIntentPreview | null = null,
+  allRows: CheckedRow[] = [],
+  allTargets: Record<number, ExpectedIncreaseTarget> = {},
+  allDraftRaw: Record<number, string> = {},
+  allErrors: Record<number, string> = {},
 ): string {
   const inputVal = draftRaw ?? target?.raw ?? '';
   const placeholder = row ? `e.g. 2, ${Math.max(2, row.trace.inputWidth - 1)}…` : 'Trace row first…';
@@ -95,6 +99,7 @@ export function renderExpectedIncreasesHtml(
   }
 
   const canSave = canSaveIntentTest(row, target, draftRaw, error, reportStopped);
+  const multiSave = checkSaveAllTargets(allRows, allTargets, allDraftRaw, allErrors, reportStopped);
 
   return `
     <section class="panel expected-inc-panel" aria-label="Expected increase positions">
@@ -121,7 +126,7 @@ export function renderExpectedIncreasesHtml(
       </div>
       ${errorHtml}
       ${bodyHtml}
-      ${renderIntentTestActionsHtml(canSave)}
+      ${renderIntentTestActionsHtml(canSave, multiSave)}
       ${renderIntentPreviewHtml(pendingIntentPreview)}
     </section>
   `;

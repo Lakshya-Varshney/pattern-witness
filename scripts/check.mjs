@@ -95,6 +95,10 @@ const bundled = await build({
         MAX_INTENT_TEST_BYTES,
         MAX_INTENT_TEST_CHARS,
       } from './src/core/intent-test.ts';
+      export {
+        evaluateAnyIntentTestJson,
+        formatIntentTestV2Report,
+      } from './src/core/intent-test-v2.ts';
     `,
     resolveDir: path.resolve(import.meta.dirname, '..'),
     loader: 'ts',
@@ -174,12 +178,31 @@ function runIntent(raw, byteLength = Buffer.byteLength(raw, 'utf8')) {
     console.error(`Intent test input exceeds the ${core.MAX_INTENT_TEST_CHARS.toLocaleString('en-US')}-character limit.`);
     return 2;
   }
-  const evaluated = core.evaluateIntentTestJson(raw);
-  if ('error' in evaluated) {
-    console.error(`Invalid intent test JSON: ${evaluated.error}`);
+  const parsed = core.evaluateAnyIntentTestJson(raw);
+  if ('error' in parsed) {
+    console.error(`Invalid intent test JSON: ${parsed.error}`);
     return 2;
   }
-  const { envelope, outcome, report } = evaluated.result;
+  if (parsed.evaluated.version === 2) {
+    const { envelope, overallStatus, targetOutcomes, hasOtherFindings, report } = parsed.evaluated.result;
+    if (wantJson) {
+      console.log(JSON.stringify({
+        format: envelope.format,
+        version: envelope.version,
+        targets: envelope.targets,
+        overallStatus,
+        targetOutcomes,
+        hasOtherFindings,
+        report,
+      }, null, 2));
+    } else {
+      console.log(core.formatIntentTestV2Report(parsed.evaluated.result));
+    }
+    if (overallStatus === 'unavailable') return 2;
+    if (overallStatus === 'mismatch' || hasOtherFindings) return 1;
+    return 0;
+  }
+  const { envelope, outcome, report } = parsed.evaluated.result;
   if (wantJson) {
     console.log(JSON.stringify({
       format: envelope.format,
@@ -189,7 +212,7 @@ function runIntent(raw, byteLength = Buffer.byteLength(raw, 'utf8')) {
       report,
     }, null, 2));
   } else {
-    console.log(core.formatIntentTestReport(evaluated.result));
+    console.log(core.formatIntentTestReport(parsed.evaluated.result));
   }
   if (outcome.status === 'unavailable') return 2;
   if (outcome.status === 'mismatch' || outcome.hasOtherFindings) return 1;

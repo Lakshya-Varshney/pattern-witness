@@ -945,8 +945,115 @@ try {
   await altSlot.locator('[data-alternatives-status="empty"]').waitFor();
   assert.match(await altSlot.locator('[data-alternatives-status="empty"]').innerText(), /0 alternatives/i);
 
+  // Next Release Phase B: Replay passing alternatives on reviewed two-row fixture, inspect candidate Row 2 dec 8-9, export v1 witness, verify fresh browser + CLI exit 1.
+  const { spawnSync } = await import('node:child_process');
+  const { fileURLToPath } = await import('node:url');
+  await page.locator('#example-select').selectOption('two-row-alt-marker-loss');
+  await tab('compare');
+  await baseline.getByRole('button', { name: 'Pin baseline' }).click();
+  await tab('checks');
+  const twoRowUndoBefore = await undoBtn.isDisabled();
+  const twoRowRedoBefore = await redoBtn.isDisabled();
+  await altSlot.locator('[data-action="find-alternatives"]').click();
+  await altSlot.locator('[data-action="replay-alternatives"]').click();
+  assert.match(await altSlot.locator('[data-action="select-alternative"][data-positions="1,8"]').innerText(), /No new regression/i);
+  assert.match(await altSlot.locator('[data-action="select-alternative"][data-positions="3,6"]').innerText(), /Marker consumed/i);
+  assert.match(await altSlot.locator('[data-action="select-alternative"][data-positions="4,5"]').innerText(), /Marker consumed/i);
+  await altSlot.locator('[data-action="select-alternative"][data-positions="3,6"]').click();
+  assert.match(await altSlot.locator('[data-alt-replay-status="regression"]').innerText(), /Row counts:\s*10, 9[\s\S]*origin:\s*foundation gap 6[\s\S]*Gap 7 → 8/i);
+  await altSlot.locator('[data-action="inspect-alt-consequence"]').click();
+  const candDownstream = page.locator('#chart-slot [data-alt-downstream-row="2"]');
+  await candDownstream.waitFor();
+  assert.match(await candDownstream.innerText(), /token dec \(instr #2\), physical 8–9/i);
+  // Clicking inside the read-only candidate downstream chart must not mutate the editor or active row.
+  await candDownstream.locator('.fabric-cell[data-positions="8,9"]').click();
+  assert.equal(await rowText.inputValue(), 'sc inc 4sc inc sc');
+  assert.equal(await undoBtn.isDisabled(), twoRowUndoBefore);
+  assert.equal(await redoBtn.isDisabled(), twoRowRedoBefore);
+  const [altWitnessDownload] = await Promise.all([
+    page.waitForEvent('download'),
+    altSlot.locator('[data-action="download-alt-witness"]').click(),
+  ]);
+  const altWitnessPath = await altWitnessDownload.path();
+  assert.ok(altWitnessPath, 'Expected downloaded alternative replay witness path');
+  const altCtx = await browser.newContext({ viewport: { width: 1440, height: 900 }, serviceWorkers: 'block' });
+  const altPage = await altCtx.newPage();
+  const altErrors = [];
+  const altOrigin = new URL(url).origin;
+  const altExternal = address => {
+    const req = new URL(address);
+    return ['http:', 'https:'].includes(req.protocol) && req.origin !== altOrigin ? req.origin : null;
+  };
+  await altCtx.route('**/*', route => altExternal(route.request().url()) ? route.abort() : route.continue());
+  altPage.on('pageerror', e => altErrors.push(e.message));
+  altPage.on('console', m => { if (m.type() === 'error') altErrors.push(m.text()); });
+  await altPage.goto(url);
+  await altPage.locator('#inspector-tab-compare').click();
+  await altPage.locator('#baseline-slot input[data-field="witness-file"]').setInputFiles(altWitnessPath);
+  await altPage.locator('#baseline-slot [data-baseline-status="compared"]').waitFor();
+  assert.match(await altPage.locator('#baseline-slot').innerText(), /All output counts match the baseline[\s\S]*First new consequence in row 2/i);
+  await altPage.locator('#baseline-slot').getByRole('button', { name: /consumes the marker/ }).click();
+  await altPage.locator('[data-diagram-row="2"] .fabric-cell.highlighted[data-positions="8,9"][data-instruction="2"]').waitFor();
+  assert.deepEqual(altErrors, []);
+  await altCtx.close();
+  const cliScript = fileURLToPath(new URL('./check.mjs', import.meta.url));
+  const cliAltRes = spawnSync(process.execPath, [cliScript, altWitnessPath, '--witness'], { encoding: 'utf8' });
+  assert.equal(cliAltRes.status, 1, `Expected witness CLI exit 1, got ${cliAltRes.status}: ${cliAltRes.stderr}`);
+  assert.match(cliAltRes.stdout, /physical 8-9/i);
+  await tab('compare');
+  assert.match(await baseline.innerText(), /draft matches the pinned baseline/i);
+  await tab('checks');
+  await altSlot.locator('[data-action="close-alternatives"]').click();
+  console.log('PASS: alternative replay verifies 2-row fixture ([1,8] clean; [3,6] & [4,5] lose gap 6 at Row 2 dec 8-9), witness reopens fresh & CLI exits 1');
+
+  // Next Release Phase C: Opt-in 30-second judge challenge (keyboard flow, dynamic outcomes, 320px overflow, timed automated run).
+  await demo('judge-switch-2-7');
+  const chStart = Date.now();
+  await page.locator('[data-action="open-challenge"]').press('Enter');
+  const chPanel = page.locator('#marker-challenge-panel');
+  await chPanel.waitFor();
+  await chPanel.locator('input[data-field="challenge-pred"][data-pair="3,6"]').check();
+  await chPanel.locator('input[data-field="challenge-pred"][data-pair="4,5"]').check();
+  await chPanel.locator('[data-action="challenge-reveal"]').press('Enter');
+  assert.match(await chPanel.locator('[data-challenge-outcome="1,8"]').innerText(), /No new regression/i);
+  assert.match(await chPanel.locator('[data-challenge-outcome="3,6"]').innerText(), /Marker consumed[\s\S]*gap 7 → 8/i);
+  assert.match(await chPanel.locator('[data-challenge-outcome="4,5"]').innerText(), /Marker consumed[\s\S]*gap 7 → 8/i);
+  await chPanel.locator('[data-challenge-outcome="3,6"] [data-action="challenge-inspect-pair"]').press('Enter');
+  await page.locator('#chart-slot [data-alt-downstream-row="2"]').waitFor();
+  // Unrelated draft was NOT replaced by opening or revealing the challenge.
+  assert.equal(await rowText.inputValue(), 'sc inc 4sc inc sc');
+  const chMs = Date.now() - chStart;
+  await page.setViewportSize({ width: 320, height: 844 });
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true, 'Challenge panel should fit 320px');
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  await chPanel.locator('[data-action="close-challenge"]').click();
+  console.log(`PASS: opt-in 30s judge challenge computes live outcomes, preserves draft, fits 320px (automated run ${chMs} ms)`);
+
+  // Next Release Phase D: Portable multi-row Intent Test v2 open/load/row nav/Undo/Redo/Save all targets/reconfirm.
+  const v2Path = fileURLToPath(new URL('../examples/intent-test-v2-multi-row.json', import.meta.url));
+  await tab('checks');
+  await intentInput.setInputFiles(v2Path);
+  const v2Preview = page.locator('[data-intent-preview="match"][data-intent-version="2"]');
+  await v2Preview.waitFor();
+  assert.match(await v2Preview.innerText(), /Row 1[\s\S]*Match[\s\S]*Row 2[\s\S]*Match/i);
+  await v2Preview.locator('[data-action="confirm-load-intent"]').click();
+  await page.locator('[data-expected-inc-status="match"]').waitFor();
+  const saveAllBtn = page.locator('[data-action="save-all-intent-tests"]');
+  assert.equal(await saveAllBtn.isDisabled(), false);
+  assert.match(await saveAllBtn.innerText(), /R1, R2/);
+  await selectRow(1);
+  assert.equal(await page.locator('[data-observed-list]').innerText(), '3, 8');
+  await undoBtn.click();
+  assert.equal(await page.locator('#row-nav-list [data-action="select-row"]').count(), 1);
+  await redoBtn.click();
+  assert.equal(await page.locator('#row-nav-list [data-action="select-row"]').count(), 2);
+  await page.locator('[data-field="width"]').fill('9');
+  await page.locator('[data-multi-save-warning]').waitFor();
+  assert.equal(await saveAllBtn.isDisabled(), true);
+  console.log('PASS: multi-row Intent Test v2 previews/loads R1+R2, Undo/Redo restores targets, and width edit blocks Save all targets');
+
   assert.deepEqual(errors, []);
-  console.log(`PASS: invalid inputs, mobile Inspect/Edit/Compare (390px & 320px), Phase C intent flows, Phase D alternatives, and subpath hosting in Chromium ${browser.version()}`);
+  console.log(`PASS: invalid inputs, mobile Inspect/Edit/Compare (390px & 320px), Phase C intent flows, Phase D alternatives, replay, challenge, v2 intent, and subpath hosting in Chromium ${browser.version()}`);
 } finally {
   await browser?.close();
   server.httpServer.close();

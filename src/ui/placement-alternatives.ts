@@ -1,7 +1,9 @@
+import type { AlternativeReplayOutcome } from '../core/alternative-replay';
 import { compareExpectedIncreases } from '../core/expected-increases';
 import type { Verdict } from '../core/model';
 import { formatToken } from '../core/parse';
 import type { PlacementAlternative, PlacementAlternativesResult } from '../core/placement-alternatives';
+import { renderAlternativeReplayDetailHtml, renderReplayOptionBadgeHtml } from './alternative-replay';
 import { esc } from './escape';
 import type { ExpectedIncreaseTarget } from './expected-state';
 
@@ -68,6 +70,8 @@ function renderExpectedMatchHtml(
 function renderSelectedDetailHtml(
   alt: PlacementAlternative,
   expectedTarget: ExpectedIncreaseTarget | null,
+  replayOutcome: AlternativeReplayOutcome | undefined,
+  consequenceFocused: boolean,
 ): string {
   const { checks, trace } = alt.checkedRow;
   const diffText = formatChangedPositions(alt.changedPositions.removed, alt.changedPositions.added);
@@ -87,7 +91,8 @@ function renderSelectedDetailHtml(
         <div><dt>Changed</dt><dd>${esc(diffText)}</dd></div>
       </dl>
       ${renderExpectedMatchHtml(alt, expectedTarget)}
-      <p class="panel-note alt-disclaimer">Read-only local preview — draft, baseline, and undo stack unchanged; not a safe repair or downstream check.</p>
+      ${renderAlternativeReplayDetailHtml(replayOutcome, consequenceFocused)}
+      <p class="panel-note alt-disclaimer">${replayOutcome ? 'Read-only preview — draft, Intent Tests, baseline, and undo stack unchanged; separate from applying or approving a repair.' : 'Read-only local preview — draft, baseline, and undo stack unchanged; not a safe repair or downstream check.'}</p>
     </div>
   `;
 }
@@ -97,6 +102,8 @@ export function renderAlternativesPanelHtml(
   result: PlacementAlternativesResult | null,
   selectedIndex: number | null,
   expectedTarget: ExpectedIncreaseTarget | null,
+  replays: AlternativeReplayOutcome[] | null = null,
+  consequenceFocused = false,
 ): string {
   const closeBtn = result
     ? '<button type="button" class="btn btn-small" data-action="close-alternatives">Close</button>'
@@ -123,9 +130,11 @@ export function renderAlternativesPanelHtml(
       `;
     } else {
       const selectedAlt = getSelectedAlternative(result, selectedIndex);
+      const selectedReplay = selectedIndex !== null && replays ? replays[selectedIndex] : undefined;
       const itemsHtml = result.alternatives.map((alt, idx) => {
         const active = selectedIndex === idx;
         const diff = formatChangedPositions(alt.changedPositions.removed, alt.changedPositions.added);
+        const replayBadge = renderReplayOptionBadgeHtml(replays?.[idx]);
         return `
           <button
             type="button"
@@ -141,20 +150,23 @@ export function renderAlternativesPanelHtml(
             </span>
             <code class="alt-option-code">${esc(alt.text)}</code>
             <span class="alt-option-diff tabular">Changed: ${esc(diff)}</span>
+            ${replayBadge ? `<span class="alt-option-badges">${replayBadge}</span>` : ''}
           </button>
         `;
       }).join('');
 
+      const replayBtn = `<button type="button" class="btn btn-small ${replays ? '' : 'btn-primary'}" data-action="replay-alternatives">${replays ? 'Re-run excerpt replay' : `Replay all (${result.alternatives.length}) through excerpt`}</button>`;
       bodyHtml = `
         ${scopeHtml}
         <p class="alt-count-note" role="status" data-alternatives-status="ready">
           <strong>${result.alternatives.length}</strong> other passing ${result.alternatives.length === 1 ? 'placement' : 'placements'}
           (${result.evaluatedPairs} of ${result.totalPairs} pairs evaluated; excluding [${result.originalPositions.join(', ')}]).
         </p>
+        <div class="alt-replay-bar">${replayBtn}</div>
         <div class="alt-list" role="group" aria-label="Passing alternative placements for Row ${result.row}">
           ${itemsHtml}
         </div>
-        ${selectedAlt ? renderSelectedDetailHtml(selectedAlt, expectedTarget) : ''}
+        ${selectedAlt ? renderSelectedDetailHtml(selectedAlt, expectedTarget, selectedReplay, consequenceFocused) : ''}
       `;
     }
   }

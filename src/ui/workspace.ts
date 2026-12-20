@@ -68,6 +68,7 @@ export function renderTourPanelHtml(exampleId: string, tourOpen: boolean): strin
       <nav class="judge-bar" aria-label="60-second judge tour">
         <span class="judge-bar-label">60s judge tour</span>
         ${judgeStepsHtml}
+        <button type="button" class="judge-step judge-step-challenge" data-action="open-challenge">30s marker-loss challenge</button>
       </nav>
     </section>
   `;

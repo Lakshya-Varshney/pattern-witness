@@ -249,4 +249,55 @@ describe('terminal checker', () => {
       fs.rmSync(tempDir, { recursive: true, force: true });
     }
   });
+
+  it('replays multi-row v2 intent tests with exit 0/1/2 precedence on file and stdin', () => {
+    const matchPath = resolve('examples/intent-test-v2-multi-row.json');
+    const mismatchPath = resolve('examples/intent-test-v2-mismatch.json');
+    const matchRaw = fs.readFileSync(matchPath, 'utf8');
+
+    const okRes = run([matchPath, '--intent', '--json']);
+    expect(okRes.status, okRes.stderr).toBe(0);
+    expect(JSON.parse(okRes.stdout)).toMatchObject({
+      version: 2,
+      overallStatus: 'match',
+      hasOtherFindings: false,
+    });
+
+    const stdinOk = run(['-', '--intent'], matchRaw);
+    expect(stdinOk.status, stdinOk.stderr).toBe(0);
+    expect(stdinOk.stdout).toContain('Row 1');
+    expect(stdinOk.stdout).toContain('Row 2');
+
+    const mismatchRes = run([mismatchPath, '--intent', '--json']);
+    expect(mismatchRes.status, mismatchRes.stderr).toBe(1);
+    const mismatchJson = JSON.parse(mismatchRes.stdout) as {
+      overallStatus: string;
+      targetOutcomes: Array<{ status: string; comparison?: { missing: number[] }; unexpectedRefs?: Array<{ position: number }> }>;
+    };
+    expect(mismatchJson.overallStatus).toBe('mismatch');
+    expect(mismatchJson.targetOutcomes[0].status).toBe('match');
+    expect(mismatchJson.targetOutcomes[1].status).toBe('mismatch');
+    expect(mismatchJson.targetOutcomes[1].comparison?.missing).toEqual([3, 8]);
+    expect(mismatchJson.targetOutcomes[1].unexpectedRefs?.map(u => u.position)).toEqual([4, 7]);
+
+    // Width mismatch on Row 2 -> R1 stays matched, R2 unavailable, exit 2.
+    const badWidth = JSON.parse(matchRaw) as { targets: Array<{ inputWidth: number }> };
+    badWidth.targets[1].inputWidth = 11;
+    const badWidthRes = run(['-', '--intent', '--json'], JSON.stringify(badWidth));
+    expect(badWidthRes.status, badWidthRes.stderr).toBe(2);
+    expect(JSON.parse(badWidthRes.stdout)).toMatchObject({
+      overallStatus: 'unavailable',
+      targetOutcomes: [{ status: 'match' }, { status: 'unavailable', code: 'width-mismatch' }],
+    });
+
+    // Both targets match + separate count finding -> exit 1.
+    const withFinding = JSON.parse(matchRaw) as { pattern: { rows: Array<{ expected: string }> } };
+    withFinding.pattern.rows[1].expected = '11';
+    const findingRes = run(['-', '--intent', '--json'], JSON.stringify(withFinding));
+    expect(findingRes.status, findingRes.stderr).toBe(1);
+    expect(JSON.parse(findingRes.stdout)).toMatchObject({
+      overallStatus: 'match',
+      hasOtherFindings: true,
+    });
+  });
 });

@@ -253,6 +253,21 @@ export const EXAMPLES: PatternExample[] = [
     }),
   },
   {
+    id: 'two-row-alt-marker-loss',
+    label: 'Same mirror verdict, different marker loss (2 rows)',
+    category: 'multi-row',
+    provenance: 'Constructed example',
+    summary: 'Width 8, markers 4 & 6. Row 1 sc inc 4sc inc sc ([2, 7]) keeps both markers in row 2 (R→L sc dec 7sc). Passing alternatives [3, 6] and [4, 5] keep counts 10, 9 and mirror pass, yet shift marker 6 to gap 8 where row 2 dec consumes it at physical 8–9.',
+    pattern: base({
+      width: '8',
+      marker: '4, 6',
+      rows: [
+        { text: 'sc inc 4sc inc sc', expected: '10', replacement: '', mirror: true, edge: false, setup: 'uncounted' },
+        { text: 'sc dec 7sc', expected: '9', replacement: '', mirror: false, edge: false, setup: 'uncounted' },
+      ],
+    }),
+  },
+  {
     id: 'marker-loss-and-replace',
     label: 'Marker loss with replacement (3 rows)',
     category: 'multi-row',

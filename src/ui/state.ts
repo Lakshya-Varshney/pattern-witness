@@ -1,4 +1,6 @@
 import type { IntentTestEnvelope } from '../core/intent-test';
+import type { AnyIntentTestEnvelope } from '../core/intent-test-v2';
+import { replayAllPassingAlternatives, type AlternativeReplayOutcome } from '../core/alternative-replay';
 import { compareBaseline, pinBaseline, type BaselineComparison, type BaselineSnapshot } from '../core/baseline';
 import { checkPattern } from '../core/check';
 import { EXAMPLES, clonePattern } from '../core/examples';
@@ -72,6 +74,12 @@ export interface AppState extends ExpectedIncreaseSlice {
   pendingIntentPreview: PendingIntentPreview | null;
   alternativesResult: PlacementAlternativesResult | null;
   selectedAlternativeIndex: number | null;
+  alternativeReplays: AlternativeReplayOutcome[] | null;
+  alternativeConsequenceFocused: boolean;
+  alternativeNotice: string;
+  challengeOpen: boolean;
+  challengePredictions: Record<string, boolean>;
+  challengeRevealed: boolean;
 }
 
 export interface EvaluatedState {
@@ -113,12 +121,15 @@ function restoreHistoryFields(state: AppState, { pattern, rowIds, intent }: Hist
   };
 }
 
-function bumpDraft(state: AppState): Pick<AppState, 'draftEpoch' | 'pendingIntentPreview' | 'alternativesResult' | 'selectedAlternativeIndex'> {
+function bumpDraft(state: AppState): Pick<AppState, 'draftEpoch' | 'pendingIntentPreview' | 'alternativesResult' | 'selectedAlternativeIndex' | 'alternativeReplays' | 'alternativeConsequenceFocused' | 'alternativeNotice'> {
   return {
     draftEpoch: state.draftEpoch + 1,
     pendingIntentPreview: null,
     alternativesResult: null,
     selectedAlternativeIndex: null,
+    alternativeReplays: null,
+    alternativeConsequenceFocused: false,
+    alternativeNotice: '',
   };
 }
 
@@ -156,6 +167,12 @@ export function createInitialState(exampleId = EXAMPLES[0].id): AppState {
     pendingIntentPreview: null,
     alternativesResult: null,
     selectedAlternativeIndex: null,
+    alternativeReplays: null,
+    alternativeConsequenceFocused: false,
+    alternativeNotice: '',
+    challengeOpen: false,
+    challengePredictions: {},
+    challengeRevealed: false,
     ...createExpectedIncreaseSlice(pattern.rows.length),
   };
 }
@@ -398,30 +415,35 @@ export function loadLabPairState(state: AppState, pattern: PatternInput): AppSta
   return importPatternState(state, pattern);
 }
 
-export function loadIntentTestState(state: AppState, intentTest: IntentTestEnvelope): AppState {
+export function loadIntentTestState(state: AppState, intentTest: AnyIntentTestEnvelope | IntentTestEnvelope): AppState {
   const cloned = clonePattern(intentTest.pattern);
   const rowIds = makeRowIds(cloned.rows.length);
-  const activeRowIndex = Math.min(Math.max(0, intentTest.target.row - 1), Math.max(0, cloned.rows.length - 1));
+  const targets = intentTest.version === 2 ? intentTest.targets : [intentTest.target];
+  const activeRowIndex = Math.min(Math.max(0, targets[0].row - 1), Math.max(0, cloned.rows.length - 1));
   const repairRowIndex = autoPickRepairRow(cloned);
   const report = checkPattern(cloned);
-  const checkedRow = report.rows[activeRowIndex];
-  const widthMismatch = checkedRow?.trace.inputWidth !== intentTest.target.inputWidth;
-  const confirmedTarget: ExpectedIncreaseTarget = {
-    rowIndex: activeRowIndex,
-    rowId: rowIds[activeRowIndex] ?? `r${activeRowIndex + 1}`,
-    raw: intentTest.target.increases.join(', '),
-    positions: [...intentTest.target.increases],
-    inputWidth: intentTest.target.inputWidth,
-    needsReconfirm: widthMismatch,
-    ...(widthMismatch ? { reconfirmReason: 'width' as const } : {}),
-  };
+  const expectedIncreases: Record<number, ExpectedIncreaseTarget> = {};
+  for (const target of targets) {
+    const idx = Math.min(Math.max(0, target.row - 1), Math.max(0, cloned.rows.length - 1));
+    const checkedRow = report.rows[idx];
+    const widthMismatch = checkedRow?.trace.inputWidth !== target.inputWidth;
+    expectedIncreases[idx] = {
+      rowIndex: idx,
+      rowId: rowIds[idx] ?? `r${idx + 1}`,
+      raw: target.increases.join(', '),
+      positions: [...target.increases],
+      inputWidth: target.inputWidth,
+      needsReconfirm: widthMismatch,
+      ...(widthMismatch ? { reconfirmReason: 'width' as const } : {}),
+    };
+  }
   return {
     ...state,
-    // Loading an intent replaces the session target as well as the pattern.
+    // Loading an intent replaces the session target(s) as well as the pattern.
     ...pushHistory(state, true),
     ...bumpDraft(state),
     rowIds,
-    expectedIncreases: { [activeRowIndex]: confirmedTarget },
+    expectedIncreases,
     expectedIncreaseDraftRaw: {},
     expectedIncreaseErrors: {},
     exampleId: '',
@@ -588,7 +610,7 @@ export function selectStitchState(state: AppState, selection: Selection): AppSta
     selection,
     activeRowIndex: selection.row - 1,
     repairRowIndex: selection.row - 1,
-    ...(rowChanged ? { alternativesResult: null, selectedAlternativeIndex: null } : {}),
+    ...(rowChanged ? { alternativesResult: null, selectedAlternativeIndex: null, alternativeReplays: null, alternativeConsequenceFocused: false, alternativeNotice: '' } : {}),
   };
 }
 
@@ -600,6 +622,9 @@ export function selectRowState(state: AppState, index: number): AppState {
     repairRowIndex: idx,
     alternativesResult: null,
     selectedAlternativeIndex: null,
+    alternativeReplays: null,
+    alternativeConsequenceFocused: false,
+    alternativeNotice: '',
   };
 }
 
@@ -611,17 +636,38 @@ export function findAlternativesState(state: AppState): AppState {
     ...state,
     alternativesResult: result,
     selectedAlternativeIndex: null,
+    alternativeReplays: null,
+    alternativeConsequenceFocused: false,
+    alternativeNotice: '',
+  };
+}
+
+export function replayAlternativesState(state: AppState): AppState {
+  if (!state.alternativesResult || state.alternativesResult.status !== 'ready') return state;
+  const report = checkPattern(state.pattern);
+  const replays = replayAllPassingAlternatives(state.pattern, report, state.alternativesResult);
+  return {
+    ...state,
+    alternativeReplays: replays,
+    alternativeConsequenceFocused: false,
+    alternativeNotice: '',
   };
 }
 
 export function selectAlternativeState(state: AppState, altIndex: number): AppState {
   if (state.alternativesResult?.status !== 'ready' || !state.alternativesResult.alternatives[altIndex]) return state;
-  return { ...state, selectedAlternativeIndex: altIndex };
+  return { ...state, selectedAlternativeIndex: altIndex, alternativeConsequenceFocused: false, alternativeNotice: '' };
+}
+
+export function toggleAlternativeConsequenceState(state: AppState): AppState {
+  const idx = state.selectedAlternativeIndex;
+  if (idx === null || !state.alternativeReplays?.[idx] || state.alternativeReplays[idx].status !== 'regression') return state;
+  return { ...state, alternativeConsequenceFocused: !state.alternativeConsequenceFocused };
 }
 
 export function closeAlternativesState(state: AppState): AppState {
   if (!state.alternativesResult && state.selectedAlternativeIndex === null) return state;
-  return { ...state, alternativesResult: null, selectedAlternativeIndex: null };
+  return { ...state, alternativesResult: null, selectedAlternativeIndex: null, alternativeReplays: null, alternativeConsequenceFocused: false, alternativeNotice: '' };
 }
 
 export function applyRepairState(state: AppState): AppState {

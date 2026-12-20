@@ -1,0 +1,44 @@
+{
+  "format": "pattern-witness-intent-test",
+  "version": 2,
+  "pattern": {
+    "width": "8",
+    "marker": "4",
+    "direction": "ltr",
+    "confirmTurning": true,
+    "rows": [
+      {
+        "text": "sc inc 4sc inc sc",
+        "expected": "10",
+        "replacement": "",
+        "mirror": true,
+        "edge": false,
+        "edgeDec": false,
+        "singleEdge": "none",
+        "setup": "uncounted"
+      },
+      {
+        "text": "2sc inc 4sc inc 2sc",
+        "expected": "12",
+        "replacement": "",
+        "mirror": true,
+        "edge": false,
+        "edgeDec": false,
+        "singleEdge": "none",
+        "setup": "uncounted"
+      }
+    ]
+  },
+  "targets": [
+    {
+      "row": 1,
+      "inputWidth": 8,
+      "increases": [2, 7]
+    },
+    {
+      "row": 2,
+      "inputWidth": 10,
+      "increases": [3, 8]
+    }
+  ]
+}

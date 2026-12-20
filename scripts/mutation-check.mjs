@@ -185,6 +185,18 @@ const mutations = [
     target: 'if (trace.inputWidth > MAX_ALTERNATIVE_WIDTH) {',
     replacement: 'if (false) {',
   },
+  {
+    name: 'Drop new downstream marker-loss regression in alternative replay',
+    file: 'src/core/alternative-replay.ts',
+    target: "status: diff.regressions.length > 0 ? 'regression' : 'no-regression',",
+    replacement: "status: 'no-regression',",
+  },
+  {
+    name: 'Silently ignore later targets in v2 multi-row Intent Test replay',
+    file: 'src/core/intent-test-v2.ts',
+    target: 'for (const target of intentTest.targets) {',
+    replacement: 'for (const target of intentTest.targets.slice(0, 1)) {',
+  },
 ];
 
 function copyDir(src, dest) {

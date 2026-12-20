@@ -3,6 +3,7 @@ import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { checkPattern } from '../src/core/check';
 import { evaluateIntentTestJson, parseIntentTestJson } from '../src/core/intent-test';
+import { evaluateAnyIntentTestJson, parseIntentTestV2Json } from '../src/core/intent-test-v2';
 import { MAX_PATTERN_JSON_CHARS, decodePatternHash, encodePatternHash, formatPlainReport, parsePatternJson, serializePatternJson } from '../src/core/io';
 import { EXAMPLES } from '../src/core/examples';
 import {
@@ -232,10 +233,24 @@ describe('pure UI state controller', () => {
       'intent-test-mismatch-3-6.json': 'mismatch',
       'intent-test-unavailable-inc3.json': 'unavailable',
       'intent-test-invalid-duplicate-key.json': 'error',
+      'intent-test-v2-multi-row.json': 'match',
+      'intent-test-v2-mismatch.json': 'mismatch',
     };
 
     for (const file of files) {
       const raw = fs.readFileSync(path.join(dir, file), 'utf8');
+      if (file.startsWith('intent-test-v2-')) {
+        const expectedOutcome = expectedIntentOutcomes[file];
+        expect(expectedOutcome, `Missing expected outcome entry for examples/${file}`).toBeDefined();
+        const parsed = parseIntentTestV2Json(raw);
+        const evaluated = evaluateAnyIntentTestJson(raw);
+        expect('intentTest' in parsed, `Failed to parse examples/${file}`).toBe(true);
+        expect('evaluated' in evaluated && evaluated.evaluated.version === 2, `Failed to evaluate examples/${file}`).toBe(true);
+        if ('evaluated' in evaluated && evaluated.evaluated.version === 2) {
+          expect(evaluated.evaluated.result.overallStatus, `Unexpected outcome for examples/${file}`).toBe(expectedOutcome);
+        }
+        continue;
+      }
       if (file.startsWith('intent-test-')) {
         const expectedOutcome = expectedIntentOutcomes[file];
         expect(expectedOutcome, `Missing expected outcome entry for examples/${file}`).toBeDefined();

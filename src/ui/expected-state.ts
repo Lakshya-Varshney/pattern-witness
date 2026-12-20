@@ -1,6 +1,7 @@
 import { checkPattern } from '../core/check';
 import { parseExpectedIncreases } from '../core/expected-increases';
 import type { IntentTestReplayResult } from '../core/intent-test';
+import type { AnyIntentTestReplayResult } from '../core/intent-test-v2';
 import type { PatternInput } from '../core/model';
 
 export type PendingIntentPreview =
@@ -13,6 +14,13 @@ export type PendingIntentPreview =
       filename: string;
       status: 'ready';
       result: IntentTestReplayResult;
+      v2Result?: never;
+    }
+  | {
+      filename: string;
+      status: 'ready-v2';
+      v2Result: Extract<AnyIntentTestReplayResult, { version: 2 }>['result'];
+      result?: never;
     };
 
 export interface ExpectedIncreaseTarget {

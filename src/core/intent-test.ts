@@ -9,7 +9,7 @@ export const INTENT_TEST_VERSION = 1;
 export const MAX_INTENT_TEST_BYTES = 256 * 1024;
 export const MAX_INTENT_TEST_CHARS = MAX_PATTERN_JSON_CHARS;
 
-const MAX_JSON_DEPTH = 32;
+export const MAX_JSON_DEPTH = 32;
 const FORBIDDEN_KEYS: ReadonlySet<string> = new Set(['__proto__', 'constructor', 'prototype']);
 const ENVELOPE_KEYS: ReadonlySet<string> = new Set(['format', 'version', 'pattern', 'target']);
 const TARGET_KEYS: ReadonlySet<string> = new Set(['row', 'inputWidth', 'increases']);
@@ -67,7 +67,7 @@ type ScannerFrame =
   | { type: 'obj'; path: string; keys: Set<string>; expectKey: boolean; activeKey: string | null }
   | { type: 'arr'; path: string };
 
-function isPlainRecord(value: unknown): value is Record<string, unknown> {
+export function isPlainRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
@@ -81,7 +81,7 @@ function currentValuePath(stack: ScannerFrame[]): string {
 /**
  * Deterministic tokenizing scanner over RFC 8259 JSON before any nested reserialization.
  */
-function inspectIntentJson(raw: string): string | null {
+export function inspectIntentJson(raw: string, intPaths: ReadonlySet<string> = POSITIVE_INT_PATHS): string | null {
   const stack: ScannerFrame[] = [];
   for (const match of raw.matchAll(/("(?:[^"\\]|\\.)*")|[{}[\]:,]|([^ \t\r\n{}[\]:,"]+)/g)) {
     const [token, quoted, primitive] = match;
@@ -97,13 +97,13 @@ function inspectIntentJson(raw: string): string | null {
         continue;
       }
       const path = currentValuePath(stack);
-      if (POSITIVE_INT_PATHS.has(path)) return `Field "${path.replace(/^root\./, '')}" must be a positive integer.`;
+      if (intPaths.has(path)) return `Field "${path.replace(/^root\./, '')}" must be a positive integer.`;
       continue;
     }
     if (token === '{' || token === '[') {
       if (stack.length >= MAX_JSON_DEPTH) return `JSON nesting depth exceeds the maximum of ${MAX_JSON_DEPTH}.`;
       const path = currentValuePath(stack);
-      if (POSITIVE_INT_PATHS.has(path)) return `Field "${path.replace(/^root\./, '')}" must be a positive integer.`;
+      if (intPaths.has(path)) return `Field "${path.replace(/^root\./, '')}" must be a positive integer.`;
       stack.push(token === '{' ? { type: 'obj', path, keys: new Set(), expectKey: true, activeKey: null } : { type: 'arr', path });
       continue;
     }
@@ -112,14 +112,14 @@ function inspectIntentJson(raw: string): string | null {
     } else if (token === ',' && top?.type === 'obj') {
       top.expectKey = true;
       top.activeKey = null;
-    } else if (primitive !== undefined && POSITIVE_INT_PATHS.has(currentValuePath(stack)) && !/^[1-9][0-9]*$/.test(primitive)) {
+    } else if (primitive !== undefined && intPaths.has(currentValuePath(stack)) && !/^[1-9][0-9]*$/.test(primitive)) {
       return `Field "${currentValuePath(stack).replace(/^root\./, '')}" must be a canonical positive integer without decimals, exponents, or leading zeroes.`;
     }
   }
   return null;
 }
 
-function validateTargetIncreases(rawIncreases: unknown, inputWidth: number): number[] | string {
+export function validateTargetIncreases(rawIncreases: unknown, inputWidth: number): number[] | string {
   if (!Array.isArray(rawIncreases) || rawIncreases.length === 0) {
     return 'Field "target.increases" must be a non-empty array of integer stitch positions.';
   }

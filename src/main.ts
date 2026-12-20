@@ -1,5 +1,7 @@
 import { checkPattern } from './core/check';
 import { buildIntentTestEnvelope, MAX_INTENT_TEST_BYTES } from './core/intent-test';
+import { buildIntentTestV2Envelope } from './core/intent-test-v2';
+import { buildAlternativeWitness } from './core/alternative-replay';
 import { decodePatternHash, encodePatternHash, formatPlainReport, isValidSide, parsePatternJson, serializePatternJson } from './core/io';
 import type { Direction, Setup } from './core/model';
 import { renderBalanceAuditHtml } from './ui/balance';
@@ -10,8 +12,9 @@ import { renderEditorHtml, renderRowNavListHtml } from './ui/editor';
 import { esc } from './ui/escape';
 import { renderExpectedIncreasesHtml } from './ui/expected-increases';
 import { ImportGuard, readBoundedUtf8File, type ImportChannel } from './ui/file-import';
-import { buildIntentDownloadFilename, canSaveIntentTest, evaluateCandidateIntentFile } from './ui/intent-test';
+import { buildIntentDownloadFilename, canSaveIntentTest, checkSaveAllTargets, evaluateCandidateIntentFile } from './ui/intent-test';
 import { renderLineageHtml } from './ui/lineage';
+import { MARKER_CHALLENGE_ID, evaluateMarkerChallenge, renderMarkerChallengeHtml } from './ui/marker-challenge';
 import { renderMarkerJourneyHtml } from './ui/marker-journey';
 import { getSelectedAlternative, renderAlternativesPanelHtml } from './ui/placement-alternatives';
 import { buildLabPair } from './core/rule-lab';
@@ -50,6 +53,7 @@ import {
   previewReplacementState,
   redoState,
   removeRowState,
+  replayAlternativesState,
   resetExampleState,
   selectAlternativeState,
   selectRowState,
@@ -59,6 +63,7 @@ import {
   setRowField,
   startNewSwatchState,
   switchPlacementRuleState,
+  toggleAlternativeConsequenceState,
   traceStitchState,
   undoState,
   type InspectorTab,
@@ -264,6 +269,7 @@ function syncHistoryButtons(): void {
 function renderOutputsOnly(): void {
   const { report, repair, effectiveRepairIndex, comparison, lineage, journeys, replacementPreview } = evaluateState(state);
   const chartSlot = appEl!.querySelector<HTMLElement>('#chart-slot');
+  const challengeSlot = appEl!.querySelector<HTMLDivElement>('#challenge-slot');
   const expectedSlot = appEl!.querySelector<HTMLDivElement>('#expected-inc-slot');
   const alternativesSlot = appEl!.querySelector<HTMLDivElement>('#alternatives-slot');
   const baselineSlot = appEl!.querySelector<HTMLDivElement>('#baseline-slot');
@@ -275,8 +281,16 @@ function renderOutputsOnly(): void {
 
   const idx = Math.min(Math.max(0, state.activeRowIndex), Math.max(0, state.pattern.rows.length - 1));
   const selectedAlt = getSelectedAlternative(state.alternativesResult, state.selectedAlternativeIndex);
+  const selectedReplay = state.selectedAlternativeIndex !== null && state.alternativeReplays
+    ? state.alternativeReplays[state.selectedAlternativeIndex]
+    : undefined;
   const altPreview: ChartAlternativePreview | null = selectedAlt && state.alternativesResult?.status === 'ready'
-    ? { row: state.alternativesResult.row, alternative: selectedAlt }
+    ? {
+        row: state.alternativesResult.row,
+        alternative: selectedAlt,
+        replay: selectedReplay,
+        consequenceFocused: state.alternativeConsequenceFocused,
+      }
     : null;
 
   if (chartSlot) {
@@ -291,6 +305,14 @@ function renderOutputsOnly(): void {
       altPreview,
     );
   }
+  if (challengeSlot) {
+    challengeSlot.innerHTML = renderMarkerChallengeHtml(
+      state.challengeOpen,
+      state.challengePredictions,
+      state.challengeRevealed,
+      state.exampleId === MARKER_CHALLENGE_ID,
+    );
+  }
   if (expectedSlot) {
     expectedSlot.innerHTML = renderExpectedIncreasesHtml(
       idx + 1,
@@ -301,6 +323,10 @@ function renderOutputsOnly(): void {
       state.selection,
       Boolean(report.stopped),
       state.pendingIntentPreview,
+      report.rows,
+      state.expectedIncreases,
+      state.expectedIncreaseDraftRaw,
+      state.expectedIncreaseErrors,
     );
   }
   if (alternativesSlot) {
@@ -309,6 +335,8 @@ function renderOutputsOnly(): void {
       state.alternativesResult,
       state.selectedAlternativeIndex,
       state.expectedIncreases[idx] ?? null,
+      state.alternativeReplays,
+      state.alternativeConsequenceFocused,
     );
   }
   if (baselineSlot) {
@@ -375,6 +403,7 @@ function renderFull(): void {
         <section id="inspector-slot" class="col-inspector" aria-label="Inspector">
           ${renderInspectorTabsHtml(state.inspectorTab)}
           <div id="tab-panel-checks" class="inspector-panel" role="tabpanel" aria-labelledby="inspector-tab-checks" ${state.inspectorTab === 'checks' ? '' : 'hidden'}>
+            <div id="challenge-slot"></div>
             <div id="expected-inc-slot"></div>
             <div id="alternatives-slot"></div>
             <div id="verdicts-slot"></div>
@@ -498,6 +527,14 @@ appEl.addEventListener('change', event => {
   } else if (field === 'row-singleEdge') {
     state = setRowField(state, Number(target.dataset.index), 'singleEdge', target.value);
     renderOutputsOnly();
+  } else if (field === 'challenge-pred' && target.dataset.pair) {
+    const pair = target.dataset.pair;
+    state = {
+      ...state,
+      challengePredictions: { ...state.challengePredictions, [pair]: (target as HTMLInputElement).checked },
+    };
+    renderOutputsOnly();
+    appEl!.querySelector<HTMLInputElement>(`[data-field="challenge-pred"][data-pair="${pair}"]`)?.focus({ preventScroll: true });
   } else if (field === 'repair-row') {
     state = { ...state, repairRowIndex: Number(target.value) };
     renderOutputsOnly();
@@ -843,6 +880,7 @@ appEl.addEventListener('click', event => {
       `${slot} [data-action="select-finding"][data-row="${row}"][data-finding-index="${fi}"]`,
     );
   } else if (action === 'select-cell' || action === 'select-token') {
+    if (button.closest('.alt-chart-preview')) return;
     const row = Number(button.dataset.row);
     const instruction = Number(button.dataset.instruction);
     const positions = button.dataset.positions
@@ -893,9 +931,44 @@ appEl.addEventListener('click', event => {
     link.click();
     link.remove();
     URL.revokeObjectURL(url);
+  } else if (action === 'save-all-intent-tests') {
+    const { report } = evaluateState(state);
+    const check = checkSaveAllTargets(
+      report.rows,
+      state.expectedIncreases,
+      state.expectedIncreaseDraftRaw,
+      state.expectedIncreaseErrors,
+      Boolean(report.stopped),
+    );
+    if (!check.canSave) return;
+    const built = buildIntentTestV2Envelope(state.pattern, check.targets);
+    if ('error' in built) {
+      state = { ...state, pendingIntentPreview: { filename: 'Save all targets', status: 'error', error: built.error } };
+      renderOutputsOnly();
+      return;
+    }
+    const blob = new Blob([built.json], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `${state.exampleId || 'pattern-witness'}-multi-intent-v2.json`;
+    document.body.append(link);
+    link.click();
+    link.remove();
+    URL.revokeObjectURL(url);
   } else if (action === 'confirm-load-intent') {
     const preview = state.pendingIntentPreview;
-    if (!preview || preview.status !== 'ready') return;
+    if (!preview) return;
+    if (preview.status === 'ready-v2') {
+      const { report, targetOutcomes, envelope } = preview.v2Result;
+      if (report.stopped || !targetOutcomes.some(o => o.status === 'match' || o.status === 'mismatch')) return;
+      importGuard.cancel('intent');
+      state = loadIntentTestState(state, envelope);
+      renderFull();
+      appEl!.querySelector<HTMLInputElement>('#expected-inc-input')?.focus({ preventScroll: true });
+      return;
+    }
+    if (preview.status !== 'ready') return;
     const { status } = preview.result.outcome;
     if (status !== 'match' && status !== 'mismatch') return;
     importGuard.cancel('intent');
@@ -915,13 +988,111 @@ appEl.addEventListener('click', event => {
   } else if (action === 'find-alternatives') {
     state = findAlternativesState(state);
     renderOutputsOnly();
-    const firstAlt = appEl!.querySelector<HTMLButtonElement>('#alternatives-slot [data-action="select-alternative"]');
+    const firstAlt = appEl!.querySelector<HTMLButtonElement>('#alternatives-slot [data-action="replay-alternatives"], #alternatives-slot [data-action="select-alternative"]');
     (firstAlt ?? appEl!.querySelector<HTMLButtonElement>('#alternatives-slot [data-action="close-alternatives"]'))?.focus({ preventScroll: true });
+  } else if (action === 'replay-alternatives') {
+    state = replayAlternativesState(state);
+    renderOutputsOnly();
+    appEl!.querySelector<HTMLButtonElement>('#alternatives-slot [data-action="select-alternative"], #alternatives-slot [data-action="replay-alternatives"]')?.focus({ preventScroll: true });
+  } else if (action === 'inspect-alt-consequence') {
+    state = toggleAlternativeConsequenceState(state);
+    renderOutputsOnly();
+    appEl!.querySelector<HTMLButtonElement>('#alternatives-slot [data-action="inspect-alt-consequence"]')?.focus({ preventScroll: true });
+  } else if (action === 'download-alt-witness') {
+    const idx = state.selectedAlternativeIndex;
+    const outcome = idx !== null ? state.alternativeReplays?.[idx] : undefined;
+    if (!outcome) return;
+    const built = buildAlternativeWitness(state.pattern, outcome);
+    if ('error' in built) {
+      state = { ...state, alternativeNotice: built.error };
+      renderOutputsOnly();
+      return;
+    }
+    const blob = new Blob([built.json], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = built.filename;
+    document.body.append(link);
+    link.click();
+    link.remove();
+    URL.revokeObjectURL(url);
   } else if (action === 'select-alternative') {
     const altIndex = Number(button.dataset.altIndex);
     state = selectAlternativeState(state, altIndex);
     renderOutputsOnly();
     appEl!.querySelector<HTMLButtonElement>(`#alternatives-slot [data-action="select-alternative"][data-alt-index="${altIndex}"]`)?.focus({ preventScroll: true });
+  } else if (action === 'open-challenge') {
+    state = { ...state, challengeOpen: true, inspectorTab: 'checks', mobileView: 'inspect' };
+    renderOutputsOnly();
+    appEl!.querySelector<HTMLInputElement>('#marker-challenge-panel input[data-field="challenge-pred"]')?.focus({ preventScroll: true });
+  } else if (action === 'close-challenge') {
+    state = { ...state, challengeOpen: false };
+    renderOutputsOnly();
+    appEl!.querySelector<HTMLButtonElement>('[data-action="open-challenge"]')?.focus({ preventScroll: true });
+  } else if (action === 'challenge-reveal') {
+    state = { ...state, challengeRevealed: true };
+    renderOutputsOnly();
+    appEl!.querySelector<HTMLButtonElement>('[data-action="challenge-reveal"]')?.focus({ preventScroll: true });
+  } else if (action === 'challenge-reset') {
+    state = { ...state, challengePredictions: {}, challengeRevealed: false };
+    renderOutputsOnly();
+    appEl!.querySelector<HTMLInputElement>('#marker-challenge-panel input[data-field="challenge-pred"]')?.focus({ preventScroll: true });
+  } else if (action === 'challenge-load-fixture') {
+    state = loadExampleState(state, MARKER_CHALLENGE_ID);
+    state = { ...state, challengeOpen: true, inspectorTab: 'checks', mobileView: 'inspect' };
+    renderFull();
+    appEl!.querySelector<HTMLButtonElement>('[data-action="challenge-reveal"]')?.focus({ preventScroll: true });
+  } else if (action === 'challenge-inspect-pair') {
+    const altIndex = Number(button.dataset.altIndex);
+    const { pattern: challengePattern, altResult, replays } = evaluateMarkerChallenge();
+    const alt = altResult.alternatives[altIndex];
+    const replay = replays[altIndex];
+    if (!alt || !replay) return;
+    // Load the challenge fixture explicitly ONLY if user asked via inspect-pair when not already on it,
+    // wait: spec says preview has zero side effects on unrelated work! So render read-only in challenge chart preview via state?
+    // If already on the 2-row fixture, open its read-only replay preview directly; otherwise load read-only preview on challengePattern in chart without touching draft!
+    if (JSON.stringify(state.pattern) === JSON.stringify(challengePattern)) {
+      state = {
+        ...state,
+        activeRowIndex: 0,
+        repairRowIndex: 0,
+        alternativesResult: altResult,
+        alternativeReplays: replays,
+        selectedAlternativeIndex: altIndex,
+        alternativeConsequenceFocused: replay.status === 'regression',
+        inspectorTab: 'checks',
+        mobileView: 'inspect',
+      };
+      renderOutputsOnly();
+      appEl!.querySelector<HTMLButtonElement>(`[data-action="challenge-inspect-pair"][data-alt-index="${altIndex}"]`)?.focus({ preventScroll: true });
+    } else {
+      const chartSlot = appEl!.querySelector<HTMLElement>('#chart-slot');
+      if (chartSlot) {
+        const { report, repair, lineage } = evaluateState(state);
+        chartSlot.innerHTML = renderChartStageHtml(
+          state.pattern, report, state.activeRowIndex, state.selection, repair, lineage, [],
+          { row: 1, alternative: alt, replay, consequenceFocused: replay.status === 'regression' },
+        );
+      }
+      appEl!.querySelector<HTMLButtonElement>(`[data-action="challenge-inspect-pair"][data-alt-index="${altIndex}"]`)?.focus({ preventScroll: true });
+    }
+  } else if (action === 'challenge-download-witness') {
+    const altIndex = Number(button.dataset.altIndex);
+    const { pattern: challengePattern, replays } = evaluateMarkerChallenge();
+    const outcome = replays[altIndex];
+    if (!outcome) return;
+    const built = buildAlternativeWitness(challengePattern, outcome);
+    if ('error' in built) return;
+    const blob = new Blob([built.json], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = built.filename;
+    document.body.append(link);
+    link.click();
+    link.remove();
+    URL.revokeObjectURL(url);
   } else if (action === 'close-alternatives') {
     state = closeAlternativesState(state);
     renderOutputsOnly();
