@@ -81,4 +81,20 @@ describe('terminal checker', () => {
     expect(wrongType.status).toBe(2);
     expect(wrongType.stderr).toContain('Unrecognized witness field "width"');
   });
+
+  it('writes the complete witness JSON report to a pipe', () => {
+    const baseline = {
+      width: '200', direction: 'ltr', confirmTurning: true,
+      rows: Array.from({ length: 8 }, () => ({ text: '200sc' })),
+    };
+    const draft = {
+      ...baseline,
+      rows: baseline.rows.map((row, index) => index === 7 ? { text: '100sc 100sc' } : row),
+    };
+    const witness = JSON.stringify({ format: 'pattern-witness-case', version: 1, baseline, draft });
+    const result = run(['-', '--witness', '--json'], witness);
+
+    expect(result.status, result.stderr).toBe(0);
+    expect(JSON.parse(result.stdout)).toMatchObject({ comparison: { rows: [{ number: 8, edited: true }] } });
+  });
 });

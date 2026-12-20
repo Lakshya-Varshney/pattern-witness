@@ -109,19 +109,19 @@ try {
   process.exit(2);
 }
 
-if (wantWitness || core.isWitnessCaseEnvelope(raw)) {
+function runWitness(raw) {
   if (wantRepair || hasRowFlag || hasPreserveFlag) {
     console.error('Witness files do not support --repair, --row, or --preserve.');
-    process.exit(2);
+    return 2;
   }
   if (Buffer.byteLength(raw, 'utf8') > core.MAX_WITNESS_FILE_BYTES) {
     console.error('Witness file exceeds the 256 KiB limit.');
-    process.exit(2);
+    return 2;
   }
   const witness = core.parseWitnessCaseJson(raw);
   if ('error' in witness) {
     console.error(`Invalid witness JSON: ${witness.error}`);
-    process.exit(2);
+    return 2;
   }
   if (wantJson) {
     console.log(JSON.stringify({
@@ -133,43 +133,47 @@ if (wantWitness || core.isWitnessCaseEnvelope(raw)) {
   } else {
     console.log(core.formatWitnessReport(witness.baseline.pattern, witness.draft, witness.report, witness.comparison));
   }
-  process.exit(witness.comparison.status === 'compared' && witness.comparison.firstRegression ? 1 : 0);
+  return witness.comparison.status === 'compared' && witness.comparison.firstRegression ? 1 : 0;
 }
 
-const parsed = core.parsePatternJson(raw);
-if ('error' in parsed) {
-  console.error(`Invalid pattern JSON: ${parsed.error}`);
-  process.exit(2);
-}
+function runPattern(raw) {
+  const parsed = core.parsePatternJson(raw);
+  if ('error' in parsed) {
+    console.error(`Invalid pattern JSON: ${parsed.error}`);
+    return 2;
+  }
 
-const report = core.checkPattern(parsed.pattern);
-let repair = null;
-if (wantRepair) {
-  let targetIndex = -1;
-  if (hasRowFlag) {
-    targetIndex = Number(rowArg) - 1;
-    if (report.rows.length > 0 && targetIndex >= report.rows.length) {
-      console.error(`--row ${rowArg} is out of range (traced ${report.rows.length} ${report.rows.length === 1 ? 'row' : 'rows'}).`);
-      process.exit(2);
+  const report = core.checkPattern(parsed.pattern);
+  let repair = null;
+  if (wantRepair) {
+    let targetIndex = -1;
+    if (hasRowFlag) {
+      targetIndex = Number(rowArg) - 1;
+      if (report.rows.length > 0 && targetIndex >= report.rows.length) {
+        console.error(`--row ${rowArg} is out of range (traced ${report.rows.length} ${report.rows.length === 1 ? 'row' : 'rows'}).`);
+        return 2;
+      }
+    } else {
+      targetIndex = report.rows.findIndex(r =>
+        r.checks.mirror.verdict === 'fail'
+        || r.checks.edge.verdict === 'fail'
+        || r.checks.edgeDec.verdict === 'fail'
+        || r.checks.singleEdge.verdict === 'fail',
+      );
+      if (targetIndex === -1) targetIndex = 0;
     }
+    if (report.rows.length > 0) {
+      repair = core.suggestRepair(parsed.pattern, targetIndex, preserve);
+    }
+  }
+
+  if (wantJson) {
+    console.log(JSON.stringify({ report, repair }, null, 2));
   } else {
-    targetIndex = report.rows.findIndex(r =>
-      r.checks.mirror.verdict === 'fail'
-      || r.checks.edge.verdict === 'fail'
-      || r.checks.edgeDec.verdict === 'fail'
-      || r.checks.singleEdge.verdict === 'fail',
-    );
-    if (targetIndex === -1) targetIndex = 0;
+    console.log(core.formatPlainReport(parsed.pattern, report, repair));
   }
-  if (report.rows.length > 0) {
-    repair = core.suggestRepair(parsed.pattern, targetIndex, preserve);
-  }
+
+  return report.stopped ? 2 : report.rows.some(row => row.findings.length > 0) ? 1 : 0;
 }
 
-if (wantJson) {
-  console.log(JSON.stringify({ report, repair }, null, 2));
-} else {
-  console.log(core.formatPlainReport(parsed.pattern, report, repair));
-}
-
-process.exitCode = report.stopped ? 2 : report.rows.some(row => row.findings.length > 0) ? 1 : 0;
+process.exitCode = wantWitness || core.isWitnessCaseEnvelope(raw) ? runWitness(raw) : runPattern(raw);

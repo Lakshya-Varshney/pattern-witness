@@ -361,6 +361,8 @@ appEl.addEventListener('input', event => {
   } else if (field === 'row-replacement') {
     state = setRowField(state, Number(target.dataset.index), 'replacement', target.value);
     renderOutputsOnly();
+  } else if (field === 'replacement-gap') {
+    invalidateReplacementPreview(target);
   }
 });
 
@@ -430,6 +432,7 @@ appEl.addEventListener('change', event => {
     const width = Number(rowSelect?.selectedOptions[0]?.dataset.inputWidth ?? 0);
     if (gapInput && width) {
       gapInput.placeholder = width < 2 ? 'none' : `1–${width - 1}`;
+      invalidateReplacementPreview(gapInput);
     }
   } else if (field === 'lab-width' || field === 'lab-gap' || field === 'lab-direction') {
     const nextLab = normalizeRuleLabState({
@@ -542,6 +545,14 @@ function runLineageTrace(): void {
   outputInput.focus({ preventScroll: true });
 }
 
+function invalidateReplacementPreview(gapInput: HTMLElement): void {
+  if (!state.replacementTarget) return;
+  state = cancelReplacementState(state);
+  appEl!.querySelector('[data-replacement-preview], #replacement-notice')?.remove();
+  gapInput.removeAttribute('aria-invalid');
+  gapInput.removeAttribute('aria-describedby');
+}
+
 function runReplacementPreview(): void {
   const rowSelect = appEl!.querySelector<HTMLSelectElement>('#replacement-row-select');
   const gapInput = appEl!.querySelector<HTMLInputElement>('#replacement-gap-input');
@@ -634,7 +645,8 @@ appEl.addEventListener('click', event => {
       appEl!.querySelector<HTMLElement>(`.lineage-step-btn[data-row="${row}"][data-instruction="${instruction}"]`)
         ?.focus({ preventScroll: true });
     } else if (button.classList.contains('placement-chip-btn')) {
-      appEl!.querySelector<HTMLElement>(`.placement-chip-btn[data-row="${row}"][data-instruction="${instruction}"]`)
+      const panel = button.closest('[data-op-audit]') ? '[data-op-audit]' : '#baseline-slot';
+      appEl!.querySelector<HTMLElement>(`${panel} .placement-chip-btn[data-row="${row}"][data-instruction="${instruction}"]`)
         ?.focus({ preventScroll: true });
     }
   } else if (action === 'trace-back') {

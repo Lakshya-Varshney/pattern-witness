@@ -231,7 +231,7 @@ export function formatWitnessReport(
       const fmt = (items: typeof row.placementDiff.removed) => items.map(it => (
         `${it.stitch}@${it.positions.join('-')} (${clean(it.token)} #${it.instruction})`
       )).join(', ') || 'none';
-      lines.push(`  - Shaping placement review (verdicts unchanged): baseline [${fmt(row.placementDiff.removed)}] | draft [${fmt(row.placementDiff.added)}]`);
+      lines.push(`  - Shaping placement review: baseline [${fmt(row.placementDiff.removed)}] | draft [${fmt(row.placementDiff.added)}]`);
     }
   }
   lines.push('Scope: Applies strictly to the entered excerpt, declared rules, and uncounted turning chains.');

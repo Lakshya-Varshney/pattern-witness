@@ -96,4 +96,17 @@ describe('marker replacement preview', () => {
     expect(undone.pattern.rows[2].replacement).toBe('');
     expect(evaluateState(undone).report.rows[2].checks.mirror.verdict).toBe('unavailable');
   });
+
+  it('reports only the newly consumed marker when a replacement adds a second loss on its own row', () => {
+    const pattern = manualEditLostPattern();
+    pattern.width = '6';
+    pattern.marker = '';
+    pattern.rows = [{ ...pattern.rows[0], text: '2dec 2sc', expected: '4', replacement: '1' }];
+    const preview = previewMarkerReplacement(pattern, checkPattern(pattern), { row: 1, gap: '1, 3' });
+
+    expect(preview).toMatchObject({
+      status: 'ready',
+      laterLosses: [{ row: 1, markerOrigin: { row: 1, gap: 3 }, positions: [3, 4] }],
+    });
+  });
 });

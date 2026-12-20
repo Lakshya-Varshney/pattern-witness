@@ -72,8 +72,8 @@ export function buildRowAudit(row: CheckedRow): RowAudit {
         partnerStatus = 'consumes';
       } else {
         markerDistance = Math.min(...inputs.map(p => (p <= inputGap ? inputGap + 1 - p : p - inputGap)));
-        reflectedPartner = inputs.map(p => 2 * inputGap + 1 - p).sort(asc);
         if (op.stitch !== 'sc') {
+          reflectedPartner = inputs.map(p => 2 * inputGap + 1 - p).sort(asc);
           if (reflectedPartner.some(p => p < 1 || p > inputWidth)) {
             partnerStatus = 'outside';
           } else {

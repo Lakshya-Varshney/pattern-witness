@@ -38,7 +38,7 @@ export function renderOpAuditHtml(
         const refText = op.partnerStatus === 'consumes'
           ? 'consumes gap'
           : op.reflectedPartner
-            ? `${formatRange(op.reflectedPartner)} (${op.partnerStatus === 'n/a' ? 'sc' : op.partnerStatus})`
+            ? `${formatRange(op.reflectedPartner)} (${op.partnerStatus})`
             : '—';
         const distText = op.markerDistance === null ? '—' : `${op.markerDistance}`;
         return `

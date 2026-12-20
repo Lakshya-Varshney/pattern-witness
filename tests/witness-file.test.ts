@@ -141,7 +141,7 @@ describe('replayable witness case file', () => {
     const reportText = formatWitnessReport(base, draft, ev.report, ev.comparison!);
     expect(reportText).toContain('Pattern Witness Comparison Report');
     expect(reportText).toContain('Counts: all match baseline (10).');
-    expect(reportText).toContain('Shaping placement review (verdicts unchanged):');
+    expect(reportText).toContain('Shaping placement review:');
     expect(reportText).toContain('inc@2 (inc #2), inc@7 (inc #7)');
     expect(reportText).toContain('inc@3 (inc #3), inc@6 (inc #6)');
     expect(reportText).toContain('Scope: Applies strictly to the entered excerpt');
@@ -157,5 +157,16 @@ describe('replayable witness case file', () => {
     expect(md).toContain('placement review: [inc@2, inc@7] → [inc@3, inc@6]');
     expect(md).toContain('_Scope: entered excerpt');
     expect(formatWitnessMarkdown(spoofed, spoofed, ev.report, ev.comparison!)).toContain('U+202E');
+  });
+
+  it('reports a placement diff and the accompanying verdict change in the same errata', () => {
+    const pinned = pinBaselineState(createInitialState());
+    const draft = setRowField(pinned, 0, 'text', 'sc inc 5sc inc');
+    const { comparison, report } = evaluateState(draft);
+    const text = formatWitnessReport(pinned.pattern, draft.pattern, report, comparison!);
+
+    expect(text).toContain('mirror shaping: pass -> fail');
+    expect(text).toContain('Shaping placement review:');
+    expect(text).not.toContain('verdicts unchanged');
   });
 });

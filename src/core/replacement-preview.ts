@@ -55,7 +55,7 @@ export function previewMarkerReplacement(
       status: 'error',
       row,
       gap,
-      message: `Enter unique replacement gap(s) from 1 to ${width - 1} (for example, ${Math.min(width - 1, Math.max(1, width - 1))}).`,
+      message: `Enter unique replacement gap(s) from 1 to ${width - 1} (for example, ${width - 1}).`,
     };
   }
 
@@ -97,13 +97,8 @@ export function previewMarkerReplacement(
     }
   }
 
-  const diff = compareReports(baseReport, afterReport, row);
-  const laterLosses = diff.newDownstreamFindings.filter(f => f.kind === 'loss')
-    .concat(
-      afterReport.rows[row - 1]?.findings.filter(f => (
-        f.kind === 'loss' && diff.regressions.some(reg => reg.kind === 'loss' && reg.row === row)
-      )) ?? [],
-    );
+  const diff = compareReports(baseReport, afterReport, row - 1);
+  const laterLosses = diff.newDownstreamFindings.filter(f => f.kind === 'loss');
 
   return {
     status: 'ready',
