@@ -55,7 +55,7 @@ export function renderAlternativeReplayDetailHtml(
   const localChecks = outcome.localRow.checks;
   const shiftedHtml = outcome.shiftedMarkers.length
     ? `<div class="alt-replay-section" data-alt-shifted>
-        <strong>Shifted markers (survived):</strong>
+        <strong>Marker positions that shifted:</strong>
         <ul class="alt-replay-list">${outcome.shiftedMarkers.map(s => (
           `<li>Row ${s.row} ${s.field === 'inputGap' ? 'input' : 'output'}: <code>${esc(s.label ?? `${s.before ?? 'none'} → ${s.after ?? 'none'}`)}</code></li>`
         )).join('')}</ul>

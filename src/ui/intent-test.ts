@@ -74,13 +74,18 @@ export function checkSaveAllTargets(
   if (reportStopped) {
     return { visible: true, canSave: false, rowNumbers, reason: 'Resolve trace errors before exporting all targets.', targets: [] };
   }
+  const pendingRow = rows.find(({ number }) => {
+    const idx = number - 1;
+    const draft = allDraftRaw[idx];
+    return Boolean(allErrors[idx]) || (draft !== undefined && draft.trim() !== (allTargets[idx]?.raw ?? ''));
+  });
+  if (pendingRow) {
+    return { visible: true, canSave: false, rowNumbers, reason: `Confirm or fix the edited target input for Row ${pendingRow.number} before exporting.`, targets: [] };
+  }
   const targets: IntentTestTarget[] = [];
   for (const { idx, target } of entries) {
     if (target.needsReconfirm) {
       return { visible: true, canSave: false, rowNumbers, reason: `Row ${idx + 1} target requires reconfirmation before exporting all targets.`, targets: [] };
-    }
-    if (allErrors[idx] || (allDraftRaw[idx] !== undefined && allDraftRaw[idx].trim() !== target.raw)) {
-      return { visible: true, canSave: false, rowNumbers, reason: `Confirm or fix the edited target input for Row ${idx + 1} before exporting.`, targets: [] };
     }
     const row = rows[idx];
     if (!row || row.trace.inputWidth !== target.inputWidth) {
@@ -125,8 +130,8 @@ export function renderIntentTestActionsHtml(canSave: boolean, multiSave?: MultiT
         title="${esc(multiSave.canSave ? `Save v2 intent test covering rows ${multiSave.rowNumbers.join(', ')}` : multiSave.reason)}"
       >Save all targets (${esc(multiSave.rowNumbers.map(n => `R${n}`).join(', '))})</button>`
     : '';
-  const multiNote = multiSave?.visible && !multiSave.canSave && multiSave.reason
-    ? `<p class="panel-note intent-multi-warn" data-multi-save-warning>${esc(multiSave.reason)}</p>`
+  const multiNote = multiSave?.visible
+    ? `<p class="panel-note intent-multi-warn" data-multi-save-warning ${multiSave.canSave ? 'hidden' : ''}>${esc(multiSave.reason)}</p>`
     : '';
   return `
     <div class="intent-test-actions">
@@ -171,8 +176,8 @@ export function renderIntentPreviewHtml(preview: PendingIntentPreview | null): s
   }
 
   if (preview.status === 'ready-v2') {
-    const { envelope, overallStatus, targetOutcomes, report, hasOtherFindings } = preview.v2Result;
-    const canLoad = !report.stopped && targetOutcomes.some(o => o.status === 'match' || o.status === 'mismatch');
+    const { envelope, overallStatus, targetOutcomes, hasOtherFindings } = preview.v2Result;
+    const canLoad = overallStatus !== 'unavailable';
     const overallBadge = overallStatus === 'match'
       ? '<span class="badge badge-pass">✓ All match</span>'
       : overallStatus === 'mismatch'
@@ -202,7 +207,7 @@ export function renderIntentPreviewHtml(preview: PendingIntentPreview | null): s
           ${overallBadge}
         </div>
         <ul class="intent-v2-list">${itemsHtml}</ul>
-        <p class="intent-preview-rule-note">Multi-row contract evaluated on a single trace.${esc(otherNote)} Loading clears any pinned baseline in one undoable step.</p>
+        <p class="intent-preview-rule-note">Multi-row contract evaluated on a single trace.${esc(otherNote)} ${canLoad ? 'Loading clears any pinned baseline in one undoable step.' : 'Resolve unavailable targets before loading.'}</p>
         <div class="intent-preview-actions">
           ${loadBtn}
           <button type="button" class="btn btn-small" data-action="cancel-load-intent">Cancel</button>

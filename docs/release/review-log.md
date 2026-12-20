@@ -79,3 +79,7 @@ Independent cold-start reviews were conducted across Core/CLI, UI/Browser/Mutati
 The separate browser rehearsal on `686972d` reproduced three issues that the original suite missed. Undo restored the pattern while retaining an imported target. A pending witness read could replace the draft and dismiss a newer Intent Test preview. A leading UTF-8 BOM prevented legacy browser uploads that the CLI accepted.
 
 The fixes make an Intent Test load restore its target, editor fields, and selected row with the pattern on Undo and Redo. File controls share a single latest read, with cancellation scoped to its control. Fatal UTF-8 decoding strips a leading BOM for legacy pattern and witness uploads and preserves it for Intent Test validation. The unit and production browser suites exercise these cases.
+
+## 7. Follow-up on the extension candidate
+
+Codex reproduced four browser issues on `810150d` and added regression coverage. Mixed v2 previews display every target but only allow loading when all targets are available. Save all reports the row with unconfirmed or invalid input, including rows without a previous saved target. Alternative replay compares marker positions by origin so a consumed marker does not appear as an output shift. The opt-in challenge uses its own read-only preview even while the current draft cannot be traced.

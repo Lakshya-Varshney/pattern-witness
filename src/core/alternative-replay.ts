@@ -1,9 +1,8 @@
 import { compareBaseline, pinBaseline } from './baseline';
 import { checkPattern } from './check';
 import { clonePattern } from './examples';
+import { traceMarkerJourneys, type MarkerPlacementJourney } from './marker-journey';
 import type { CheckedRow, Finding, PatternInput, Report, RowTrace } from './model';
-import { MAX_STITCHES } from './model';
-import { boundedInteger, parseMarkers } from './parse';
 import type { PlacementAlternative, PlacementAlternativesResult } from './placement-alternatives';
 import type { CheckChange, MarkerChange, Regression } from './repair';
 import { compareReports } from './repair-diff';
@@ -67,41 +66,33 @@ export type AlternativeWitnessResult =
   | { json: string; filename: string; focused: boolean; throughRow: number; omittedRows: number }
   | { error: string };
 
-/**
- * Reconstructs each traced row's input marker origins using the same placement order as `checkPattern`.
- */
-function computeRowInputOrigins(pattern: PatternInput, report: Report): MarkerOrigin[][] {
-  const result: MarkerOrigin[][] = [];
-  const width = boundedInteger(pattern.width, MAX_STITCHES);
-  if (width === null) return result;
-  let gaps = parseMarkers(pattern.marker, width) ?? [];
-  let origins: MarkerOrigin[] = gaps.map(gap => ({ row: 0, gap }));
-
-  for (let i = 0; i < report.rows.length; i++) {
-    const input = pattern.rows[i];
-    const row = report.rows[i];
-    if (input?.replacement.trim()) {
-      const replacement = parseMarkers(input.replacement, row.trace.inputWidth);
-      if (replacement && replacement.length > 0) {
-        gaps = replacement;
-        origins = replacement.map(gap => ({ row: row.number, gap }));
+function changedMarkerPositions(
+  before: MarkerPlacementJourney[],
+  after: MarkerPlacementJourney[],
+): ShiftedMarkerSummary[] {
+  const beforeByOrigin = new Map(before.map(journey => [journey.id, journey]));
+  const shifted: ShiftedMarkerSummary[] = [];
+  for (const journey of after) {
+    const beforeSteps = new Map(beforeByOrigin.get(journey.id)?.steps.map(step => [step.row, step]));
+    for (const step of journey.steps) {
+      const prior = beforeSteps.get(step.row);
+      if (!prior) continue;
+      for (const field of ['inputGap', 'outputGap'] as const) {
+        const oldGap = prior[field];
+        const newGap = step[field];
+        // A null gap marks a loss, which the regression already reports by origin.
+        if (oldGap !== null && newGap !== null && oldGap !== newGap) {
+          shifted.push({ row: step.row, field, before: oldGap, after: newGap, label: `${journey.label} · ${oldGap} → ${newGap}` });
+        }
       }
     }
-    result.push([...origins]);
-    if (row.trace.lostGaps.length) {
-      const lost = new Set(row.trace.lostGaps.map(loss => loss.gap));
-      origins = origins.filter((_, idx) => !lost.has(gaps[idx]));
-    }
-    gaps = row.trace.outputGaps;
   }
-  return result;
+  return shifted.sort((a, b) => a.row - b.row || a.field.localeCompare(b.field));
 }
 
-function gapAtOrigin(row: CheckedRow | undefined, origins: MarkerOrigin[] | undefined, target: MarkerOrigin): number | null {
-  if (!row || !origins) return null;
-  const idx = origins.findIndex(origin => origin.row === target.row && origin.gap === target.gap);
-  if (idx === -1) return null;
-  return row.trace.inputGaps[idx] ?? null;
+function inputGapAtOrigin(journeys: MarkerPlacementJourney[], origin: MarkerOrigin, row: number): number | null {
+  const journey = journeys.find(item => item.originRow === origin.row && item.originGap === origin.gap);
+  return journey?.steps.find(step => step.row === row)?.inputGap ?? null;
 }
 
 function findMatchingFinding(row: CheckedRow | undefined, regression: Regression): Finding | null {
@@ -115,13 +106,6 @@ function findMatchingFinding(row: CheckedRow | undefined, regression: Regression
     }
     return f.message === regression.message;
   }) ?? row.findings.find(f => f.rule === regression.rule && f.kind === regression.kind) ?? null;
-}
-
-function isConsumedChange(change: MarkerChange, regressions: Regression[]): boolean {
-  if (!regressions.some(reg => reg.kind === 'loss' && reg.row === change.row && change.field === 'outputGap')) {
-    return false;
-  }
-  return change.after === null || Boolean(change.label?.includes('→ none'));
 }
 
 function buildReplayScope(pattern: PatternInput, targetRow: number): string {
@@ -196,30 +180,22 @@ export function replayAlternativePlacement(
   }
 
   const diff = compareReports(baseReport, candidateReport, targetRowNumber);
-  const shiftedMarkers: ShiftedMarkerSummary[] = diff.markerChanges
-    .filter(change => !isConsumedChange(change, diff.regressions))
-    .map(change => ({
-      row: change.row,
-      field: change.field,
-      before: change.before,
-      after: change.after,
-      label: change.label,
-    }));
+  const hasMarkerDelta = diff.markerChanges.length > 0 || diff.regressions.some(regression => regression.kind === 'loss');
+  const baseJourneys = hasMarkerDelta ? traceMarkerJourneys(pattern, baseReport) : [];
+  const candidateJourneys = hasMarkerDelta ? traceMarkerJourneys(candidatePattern, candidateReport) : [];
+  const shiftedMarkers = changedMarkerPositions(baseJourneys, candidateJourneys);
 
   let firstConsequence: ReplayedConsequence | null = null;
   if (diff.regressions.length > 0) {
     const regression = diff.regressions[0];
     const candidateRow = candidateReport.rows[regression.row - 1] ?? null;
-    const baseRow = baseReport.rows[regression.row - 1];
     const finding = findMatchingFinding(candidateRow ?? undefined, regression);
     let previousGap: number | null = null;
     let candidateGap: number | null = null;
 
     if (finding?.kind === 'loss' && finding.markerOrigin && candidateRow) {
-      const baseOrigins = computeRowInputOrigins(pattern, baseReport);
-      const candOrigins = computeRowInputOrigins(candidatePattern, candidateReport);
-      previousGap = gapAtOrigin(baseRow, baseOrigins[regression.row - 1], finding.markerOrigin);
-      candidateGap = gapAtOrigin(candidateRow, candOrigins[regression.row - 1], finding.markerOrigin);
+      previousGap = inputGapAtOrigin(baseJourneys, finding.markerOrigin, regression.row);
+      candidateGap = inputGapAtOrigin(candidateJourneys, finding.markerOrigin, regression.row);
     }
 
     firstConsequence = {

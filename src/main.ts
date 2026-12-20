@@ -476,8 +476,9 @@ appEl.addEventListener('input', event => {
     const idx = Math.min(Math.max(0, state.activeRowIndex), Math.max(0, state.pattern.rows.length - 1));
     state = { ...state, expectedIncreaseDraftRaw: { ...state.expectedIncreaseDraftRaw, [idx]: target.value } };
     const saveBtn = appEl!.querySelector<HTMLButtonElement>('[data-action="save-intent-test"]');
+    const saveAllBtn = appEl!.querySelector<HTMLButtonElement>('[data-action="save-all-intent-tests"]');
+    const report = checkPattern(state.pattern);
     if (saveBtn) {
-      const report = checkPattern(state.pattern);
       saveBtn.disabled = !canSaveIntentTest(
         report.rows[idx],
         state.expectedIncreases[idx] ?? null,
@@ -485,6 +486,18 @@ appEl.addEventListener('input', event => {
         state.expectedIncreaseErrors[idx] ?? '',
         Boolean(report.stopped),
       );
+    }
+    if (saveAllBtn) {
+      const check = checkSaveAllTargets(
+        report.rows, state.expectedIncreases, state.expectedIncreaseDraftRaw, state.expectedIncreaseErrors, Boolean(report.stopped),
+      );
+      saveAllBtn.disabled = !check.canSave;
+      saveAllBtn.title = check.canSave ? `Save v2 intent test covering rows ${check.rowNumbers.join(', ')}` : check.reason;
+      const warning = appEl!.querySelector<HTMLElement>('[data-multi-save-warning]');
+      if (warning) {
+        warning.hidden = check.canSave;
+        warning.textContent = check.reason;
+      }
     }
   }
 });
@@ -960,8 +973,8 @@ appEl.addEventListener('click', event => {
     const preview = state.pendingIntentPreview;
     if (!preview) return;
     if (preview.status === 'ready-v2') {
-      const { report, targetOutcomes, envelope } = preview.v2Result;
-      if (report.stopped || !targetOutcomes.some(o => o.status === 'match' || o.status === 'mismatch')) return;
+      const { overallStatus, envelope } = preview.v2Result;
+      if (overallStatus === 'unavailable') return;
       importGuard.cancel('intent');
       state = loadIntentTestState(state, envelope);
       renderFull();
@@ -1045,38 +1058,16 @@ appEl.addEventListener('click', event => {
     appEl!.querySelector<HTMLButtonElement>('[data-action="challenge-reveal"]')?.focus({ preventScroll: true });
   } else if (action === 'challenge-inspect-pair') {
     const altIndex = Number(button.dataset.altIndex);
-    const { pattern: challengePattern, altResult, replays } = evaluateMarkerChallenge();
-    const alt = altResult.alternatives[altIndex];
+    const { altResult, replays } = evaluateMarkerChallenge();
+    const alternative = altResult.alternatives[altIndex];
     const replay = replays[altIndex];
-    if (!alt || !replay) return;
-    // Load the challenge fixture explicitly ONLY if user asked via inspect-pair when not already on it,
-    // wait: spec says preview has zero side effects on unrelated work! So render read-only in challenge chart preview via state?
-    // If already on the 2-row fixture, open its read-only replay preview directly; otherwise load read-only preview on challengePattern in chart without touching draft!
-    if (JSON.stringify(state.pattern) === JSON.stringify(challengePattern)) {
-      state = {
-        ...state,
-        activeRowIndex: 0,
-        repairRowIndex: 0,
-        alternativesResult: altResult,
-        alternativeReplays: replays,
-        selectedAlternativeIndex: altIndex,
-        alternativeConsequenceFocused: replay.status === 'regression',
-        inspectorTab: 'checks',
-        mobileView: 'inspect',
-      };
-      renderOutputsOnly();
-      appEl!.querySelector<HTMLButtonElement>(`[data-action="challenge-inspect-pair"][data-alt-index="${altIndex}"]`)?.focus({ preventScroll: true });
-    } else {
-      const chartSlot = appEl!.querySelector<HTMLElement>('#chart-slot');
-      if (chartSlot) {
-        const { report, repair, lineage } = evaluateState(state);
-        chartSlot.innerHTML = renderChartStageHtml(
-          state.pattern, report, state.activeRowIndex, state.selection, repair, lineage, [],
-          { row: 1, alternative: alt, replay, consequenceFocused: replay.status === 'regression' },
-        );
-      }
-      appEl!.querySelector<HTMLButtonElement>(`[data-action="challenge-inspect-pair"][data-alt-index="${altIndex}"]`)?.focus({ preventScroll: true });
-    }
+    const chartSlot = appEl!.querySelector<HTMLElement>('#chart-slot');
+    if (!alternative || !replay || !chartSlot) return;
+    const { report, repair, lineage } = evaluateState(state);
+    chartSlot.innerHTML = renderChartStageHtml(
+      state.pattern, report, state.activeRowIndex, state.selection, repair, lineage, [],
+      { row: 1, alternative, replay, consequenceFocused: replay.status === 'regression', standalone: true },
+    );
   } else if (action === 'challenge-download-witness') {
     const altIndex = Number(button.dataset.altIndex);
     const { pattern: challengePattern, replays } = evaluateMarkerChallenge();

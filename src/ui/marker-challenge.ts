@@ -72,7 +72,7 @@ export function renderMarkerChallengeHtml(
         `;
       } else {
         const outGaps = replay.candidateReport.rows[0]?.trace.outputGaps.join(', ') || 'none';
-        const matchText = checked ? 'False alarm — no marker lost.' : 'Prediction matched (safe in excerpt).';
+        const matchText = checked ? 'False alarm — no marker lost.' : 'Prediction matched.';
         revealHtml = `
           <div class="challenge-reveal challenge-reveal-ok" data-challenge-outcome="${key}" data-outcome-kind="ok">
             <div class="challenge-reveal-head">

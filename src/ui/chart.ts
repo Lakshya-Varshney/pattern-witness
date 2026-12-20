@@ -12,6 +12,7 @@ export interface ChartAlternativePreview {
   alternative: PlacementAlternative;
   replay?: AlternativeReplayOutcome;
   consequenceFocused?: boolean;
+  standalone?: boolean;
 }
 
 const VERDICT_SYMBOL: Record<Verdict, string> = {
@@ -123,7 +124,9 @@ function renderAlternativeChartPreviewHtml(preview: ChartAlternativePreview): st
   return `
     <div class="alt-chart-preview" data-alt-chart-preview="${alt.positions.join(',')}" role="region" aria-label="Read-only alternative placement preview">
       <div class="alt-preview-banner" role="status">
-        Read-only preview — draft, baseline, and undo stack unchanged; not a safe repair or downstream check
+        ${preview.replay
+          ? 'Read-only excerpt replay. The draft, baseline, and undo stack are unchanged.'
+          : 'Read-only preview — draft, baseline, and undo stack unchanged; not a safe repair or downstream check'}
       </div>
       <div class="diagram-row diagram-row-stage alt-diagram-row">
         <div class="diagram-row-head">
@@ -189,6 +192,7 @@ export function renderChartStageHtml(
         </div>
         ${renderStoppedChartNotice(report)}
         <p class="panel-note">Fix the input error in <strong>Edit</strong> to inspect fixed left-to-right physical stitch positions.</p>
+        ${alternativePreview?.standalone ? renderAlternativeChartPreviewHtml(alternativePreview) : ''}
       </div>
     `;
   }
@@ -240,7 +244,7 @@ export function renderChartStageHtml(
 
       ${renderFabricRowHtml(pattern, row, selection, repair, lineageOps, { prominent: true, missingPositions })}
 
-      ${alternativePreview && alternativePreview.row === row.number ? renderAlternativeChartPreviewHtml(alternativePreview) : ''}
+      ${alternativePreview && (alternativePreview.standalone || alternativePreview.row === row.number) ? renderAlternativeChartPreviewHtml(alternativePreview) : ''}
 
       <div class="chart-key" aria-label="Chart symbol key">
         <span class="key-item"><span class="key-sym">×</span> sc (1→1)</span>

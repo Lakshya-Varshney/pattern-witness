@@ -6,6 +6,7 @@ import {
   formatIntentTestV2Report,
   parseIntentTestV2Json,
   replayIntentTestV2,
+  type IntentTestV2Envelope,
 } from '../src/core/intent-test-v2';
 import { parseIntentTestJson } from '../src/core/intent-test';
 import { checkSaveAllTargets, evaluateCandidateIntentFile, renderIntentPreviewHtml } from '../src/ui/intent-test';
@@ -131,6 +132,28 @@ describe('pattern-witness-intent-test v2 (multi-row)', () => {
     expect('error' in built).toBe(false);
     if ('error' in built) throw new Error(built.error);
     expect(built.envelope.targets.map(t => t.row)).toEqual([1, 2]);
+  });
+
+  it('keeps mixed available and unavailable v2 targets in a read-only preview', () => {
+    const envelope = JSON.parse(multiMatchRaw) as IntentTestV2Envelope;
+    envelope.targets[1].inputWidth = 11;
+    const html = renderIntentPreviewHtml(evaluateCandidateIntentFile('mixed.json', JSON.stringify(envelope)));
+    expect(html).toContain('data-preview-target-row="1" data-preview-target-status="match"');
+    expect(html).toContain('data-preview-target-row="2" data-preview-target-status="unavailable"');
+    expect(html).not.toContain('data-action="confirm-load-intent"');
+  });
+
+  it('blocks exporting a pending or invalid new target while allowing an empty unused row', () => {
+    const envelope = JSON.parse(multiMatchRaw) as IntentTestV2Envelope;
+    envelope.pattern.rows.push({ ...envelope.pattern.rows[1], text: '12sc', mirror: false });
+    const state = loadIntentTestState(createInitialState(), envelope);
+    const { report } = evaluateState(state);
+    expect(report.stopped).toBeUndefined();
+    const check = (raw: string, errors: Record<number, string> = {}) =>
+      checkSaveAllTargets(report.rows, state.expectedIncreases, { 2: raw }, errors, false);
+    expect(check('').canSave).toBe(true);
+    expect(check('5')).toMatchObject({ canSave: false, reason: expect.stringContaining('Row 3') });
+    expect(check('99', { 2: 'Out of range' })).toMatchObject({ canSave: false, reason: expect.stringContaining('Row 3') });
   });
 
   it('loads v2 in one undoable step, clears pinned baseline, and blocks Save all targets on unconfirmed width change', () => {

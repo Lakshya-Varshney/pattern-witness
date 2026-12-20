@@ -79,6 +79,10 @@ describe('downstream replay of passing placement alternatives', () => {
       expect([...(fc.finding?.positions ?? [])].sort((a, b) => a - b)).toEqual([8, 9]);
       expect(fc.previousGap).toBe(7);
       expect(fc.candidateGap).toBe(8);
+      expect(lossOutcome.shiftedMarkers.map(({ row, field, before, after }) => ({ row, field, before, after }))).toEqual([
+        { row: 1, field: 'outputGap', before: 7, after: 8 },
+        { row: 2, field: 'inputGap', before: 7, after: 8 },
+      ]);
     }
 
     // Export regression as v1 witness and confirm parseWitnessCaseJson reproduces Row 2 dec 8–9.

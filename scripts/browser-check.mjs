@@ -1026,12 +1026,29 @@ try {
   await page.setViewportSize({ width: 320, height: 844 });
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true, 'Challenge panel should fit 320px');
   await page.setViewportSize({ width: 1440, height: 1000 });
+  await rowText.fill('dc');
+  await chPanel.locator('[data-challenge-outcome="3,6"] [data-action="challenge-inspect-pair"]').click();
+  const challengeEvidence = page.locator('#chart-slot [data-alt-downstream-row="2"]');
+  assert.match(await challengeEvidence.innerText({ timeout: 3000 }), /token dec \(instr #2\), physical 8–9/i);
+  assert.equal(await rowText.inputValue(), 'dc');
+  await rowText.fill('sc inc 4sc inc sc');
   await chPanel.locator('[data-action="close-challenge"]').click();
   console.log(`PASS: opt-in 30s judge challenge computes live outcomes, preserves draft, fits 320px (automated run ${chMs} ms)`);
 
   // Next Release Phase D: Portable multi-row Intent Test v2 open/load/row nav/Undo/Redo/Save all targets/reconfirm.
   const v2Path = fileURLToPath(new URL('../examples/intent-test-v2-multi-row.json', import.meta.url));
+  const partiallyUnavailableV2 = JSON.parse(readFileSync(v2Path, 'utf8'));
+  partiallyUnavailableV2.targets[1].inputWidth = 11;
   await tab('checks');
+  await intentInput.setInputFiles({
+    name: 'wrong-width-v2.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(partiallyUnavailableV2)),
+  });
+  const mixedPreview = page.locator('[data-intent-preview="unavailable"][data-intent-version="2"]');
+  await mixedPreview.waitFor();
+  assert.equal(await mixedPreview.locator('[data-preview-target-row="1"][data-preview-target-status="match"]').count(), 1);
+  assert.equal(await mixedPreview.locator('[data-preview-target-row="2"][data-preview-target-status="unavailable"]').count(), 1);
+  assert.equal(await mixedPreview.locator('[data-action="confirm-load-intent"]').count(), 0);
+  await mixedPreview.locator('[data-action="cancel-load-intent"]').click();
   await intentInput.setInputFiles(v2Path);
   const v2Preview = page.locator('[data-intent-preview="match"][data-intent-version="2"]');
   await v2Preview.waitFor();
@@ -1050,7 +1067,25 @@ try {
   await page.locator('[data-field="width"]').fill('9');
   await page.locator('[data-multi-save-warning]').waitFor();
   assert.equal(await saveAllBtn.isDisabled(), true);
-  console.log('PASS: multi-row Intent Test v2 previews/loads R1+R2, Undo/Redo restores targets, and width edit blocks Save all targets');
+  const v2WithExtraRow = JSON.parse(readFileSync(v2Path, 'utf8'));
+  v2WithExtraRow.pattern.rows.push({ text: '12sc', expected: '12', replacement: '', mirror: false, edge: false, setup: 'uncounted' });
+  await intentInput.setInputFiles({
+    name: 'third-row.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(v2WithExtraRow)),
+  });
+  await v2Preview.locator('[data-action="confirm-load-intent"]').click();
+  await selectRow(2);
+  assert.equal(await saveAllBtn.isDisabled(), false);
+  await expInput.fill('99');
+  assert.equal(await saveAllBtn.isDisabled(), true);
+  await expInput.press('Enter');
+  assert.match(await page.locator('[data-multi-save-warning]').innerText(), /Row 3/);
+  assert.equal(await saveAllBtn.isDisabled(), true);
+  await expInput.fill('1');
+  assert.equal(await saveAllBtn.isDisabled(), true);
+  await expInput.press('Enter');
+  assert.equal(await saveAllBtn.isDisabled(), false);
+  assert.match(await saveAllBtn.innerText(), /R1, R2, R3/);
+  console.log('PASS: v2 preview refuses unavailable targets, Undo/Redo restores intent, and Save all requires every entered target to be confirmed');
 
   assert.deepEqual(errors, []);
   console.log(`PASS: invalid inputs, mobile Inspect/Edit/Compare (390px & 320px), Phase C intent flows, Phase D alternatives, replay, challenge, v2 intent, and subpath hosting in Chromium ${browser.version()}`);
