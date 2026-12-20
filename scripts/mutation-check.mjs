@@ -131,6 +131,12 @@ const mutations = [
     target: "if (prevStitch && op.stitch !== 'sc') {",
     replacement: 'if (false) {',
   },
+  {
+    name: 'Drop missing expected increase detection',
+    file: 'src/core/expected-increases.ts',
+    target: 'const missing = expected.filter(p => !observedSet.has(p));',
+    replacement: 'const missing: number[] = [];',
+  },
 ];
 
 function copyDir(src, dest) {
