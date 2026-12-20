@@ -29,6 +29,7 @@ interface ComparedRow {
   afterCount: number;
   markerChanges: MarkerChange[];
   checkChanges: CheckChange[];
+  regressions: Regression[];
   placementDiff?: PlacementDiff;
 }
 
@@ -104,6 +105,7 @@ export function compareBaseline(baseline: BaselineSnapshot, draft: PatternInput,
     afterCount: row.trace.outputWidth,
     markerChanges: diff.markerChanges.filter(change => change.row === row.number),
     checkChanges: diff.checkChanges.filter(change => change.row === row.number),
+    regressions: diff.regressions.filter(regression => regression.row === row.number),
     placementDiff: computePlacementDiff(baseline.report.rows[index], row),
   }));
   const firstRegression = diff.regressions[0];
@@ -116,7 +118,7 @@ export function compareBaseline(baseline: BaselineSnapshot, draft: PatternInput,
     status: 'compared',
     rows: rows.filter(row => row.edited || row.beforeCount !== row.afterCount
       || row.markerChanges.length || row.checkChanges.length || row.placementDiff
-      || diff.regressions.some(item => item.row === row.number)),
+      || row.regressions.length),
     allCountsMatch: rows.every(row => row.beforeCount === row.afterCount),
     firstRegression,
     firstFinding: finding && row ? { row: row.number, index: row.findings.indexOf(finding), finding } : undefined,

@@ -9,12 +9,14 @@ import { renderExpectedIncreasesHtml } from '../src/ui/expected-increases';
 import {
   clearExpectedIncreasesState,
   createInitialState,
+  importPatternState,
   loadExampleState,
   moveRowState,
-  reconfirmExpectedIncreasesState,
+  redoState,
   setExpectedIncreasesState,
   setFoundationField,
   setRowField,
+  undoState,
 } from '../src/ui/state';
 
 describe('expected increase positions', () => {
@@ -151,9 +153,10 @@ describe('expected increase positions', () => {
     expect(w.expectedIncreases[0]?.reconfirmReason).toBe('width');
     const reconfirmHtml = renderExpectedIncreasesHtml(1, checkPattern(w.pattern).rows[0], w.expectedIncreases[0], '', '', null);
     expect(reconfirmHtml).toContain('Reconfirmation required');
-    w = reconfirmExpectedIncreasesState(w, 0);
+    w = setExpectedIncreasesState(w, 0, '3, 7');
     expect(w.expectedIncreases[0]?.needsReconfirm).toBe(false);
     expect(w.expectedIncreases[0]?.inputWidth).toBe(9);
+    expect(w.expectedIncreases[0]?.positions).toEqual([3, 7]);
 
     // Loading a new example changes row identity and requires reconfirmation.
     const loaded = loadExampleState(s, 'eight-stitch-rtl');
@@ -169,5 +172,25 @@ describe('expected increase positions', () => {
 
     const cleared = clearExpectedIncreasesState(multi, 0);
     expect(cleared.expectedIncreases[0]).toBeUndefined();
+  });
+
+  it('restores row identities on Undo and Redo so same-width rows cannot inherit a target', () => {
+    const initial = createInitialState();
+    const row = { ...initial.pattern.rows[0], expected: '8' };
+    const before = importPatternState(initial, {
+      ...initial.pattern,
+      rows: [{ ...row, text: '8sc' }, { ...row, text: '4sc 4sc' }],
+    });
+    const moved = moveRowState(before, 0, 1);
+    const confirmed = setExpectedIncreasesState(moved, 0, '2');
+    const undone = undoState(confirmed);
+    expect(undone.pattern.rows[0].text).toBe('8sc');
+    expect(undone.rowIds).toEqual(before.rowIds);
+    expect(undone.expectedIncreases[0]).toMatchObject({ needsReconfirm: true, reconfirmReason: 'row' });
+
+    const redone = redoState(setExpectedIncreasesState(undone, 0, '7'));
+    expect(redone.pattern.rows[0].text).toBe('4sc 4sc');
+    expect(redone.rowIds).toEqual(moved.rowIds);
+    expect(redone.expectedIncreases[0]).toMatchObject({ needsReconfirm: true, reconfirmReason: 'row' });
   });
 });

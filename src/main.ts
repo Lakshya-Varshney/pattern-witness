@@ -3,6 +3,7 @@ import type { Direction, Setup } from './core/model';
 import { renderBalanceAuditHtml } from './ui/balance';
 import { renderBaselineHtml } from './ui/baseline';
 import { renderChartStageHtml } from './ui/chart';
+import type { Selection } from './ui/diagram';
 import { renderEditorHtml, renderRowNavListHtml } from './ui/editor';
 import { esc } from './ui/escape';
 import { renderExpectedIncreasesHtml } from './ui/expected-increases';
@@ -38,7 +39,6 @@ import {
   openWitnessCaseState,
   pinBaselineState,
   previewReplacementState,
-  reconfirmExpectedIncreasesState,
   redoState,
   removeRowState,
   resetExampleState,
@@ -269,12 +269,17 @@ function renderOutputsOnly(): void {
       idx + 1,
       report.rows[idx],
       state.expectedIncreases[idx] ?? null,
-      state.expectedIncreaseDraftRaw[idx] ?? '',
+      state.expectedIncreaseDraftRaw[idx],
       state.expectedIncreaseErrors[idx] ?? '',
       state.selection,
     );
   }
   if (baselineSlot) {
+    const scrollOffsets = new Map(
+      [...baselineSlot.querySelectorAll<HTMLElement>('[data-ruler-scroll]')].map(ruler => (
+        [ruler.dataset.rulerScroll, ruler.scrollLeft] as const
+      )),
+    );
     baselineSlot.innerHTML = renderBaselineHtml(
       comparison,
       !report.stopped,
@@ -284,6 +289,9 @@ function renderOutputsOnly(): void {
       state.baseline,
       report,
     );
+    for (const ruler of baselineSlot.querySelectorAll<HTMLElement>('[data-ruler-scroll]')) {
+      ruler.scrollLeft = scrollOffsets.get(ruler.dataset.rulerScroll) ?? 0;
+    }
   }
   if (verdictSlot) {
     verdictSlot.innerHTML = renderVerdictsHtml(state.pattern, report, state.selection, state.copyNotice, {
@@ -600,6 +608,36 @@ function runReplacementPreview(): void {
   focusTarget?.focus({ preventScroll: true });
 }
 
+function inspectStitch(selection: Selection, originSelector: string): void {
+  const chart = appEl!.querySelector<HTMLElement>('#chart-slot');
+  const revealChart = state.mobileView === 'compare' && chart?.getClientRects().length === 0;
+  const previousRow = state.activeRowIndex;
+  state = selectStitchState(state, selection);
+  if (revealChart) state = { ...state, mobileView: 'inspect', inspectorTab: 'checks' };
+  if (previousRow !== state.activeRowIndex) {
+    const { report } = evaluateState(state);
+    const editorSlot = appEl!.querySelector<HTMLElement>('#editor-slot');
+    if (editorSlot) editorSlot.innerHTML = renderEditorHtml(state.pattern, state.activeRowIndex, report);
+  }
+  renderOutputsOnly();
+
+  const highlight = selection.source === 'expected-missing' ? 'missing-highlight' : 'highlighted';
+  const cell = chart?.querySelector<HTMLElement>(`[data-diagram-row="${selection.row}"] .fabric-cell.${highlight}`);
+  const strip = cell?.closest<HTMLElement>('.diagram-scroll');
+  if (cell && strip) {
+    const left = cell.getBoundingClientRect().left - strip.getBoundingClientRect().left;
+    if (left < 0 || left + cell.offsetWidth > strip.clientWidth) {
+      strip.scrollLeft += left - (strip.clientWidth - cell.offsetWidth) / 2;
+    }
+  }
+  if (revealChart) {
+    (cell ?? chart)?.focus();
+  } else {
+    const origin = appEl!.querySelector<HTMLElement>(originSelector);
+    (origin ?? cell ?? chart)?.focus({ preventScroll: true });
+  }
+}
+
 appEl.addEventListener('keydown', event => {
   const target = event.target as HTMLElement;
   if (target.getAttribute('role') === 'tab' && ['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) {
@@ -715,59 +753,25 @@ appEl.addEventListener('click', event => {
       ? button.dataset.positions.split(',').map(Number).filter(n => !Number.isNaN(n))
       : [];
     const instruction = button.dataset.instruction ? Number(button.dataset.instruction) : undefined;
-    const prevRow = state.activeRowIndex;
-    state = selectStitchState(state, { row, positions, instruction, findingIndex: fi, source: 'finding' });
-    if (prevRow !== state.activeRowIndex) {
-      const { report } = evaluateState(state);
-      const editorSlot = appEl!.querySelector<HTMLElement>('#editor-slot');
-      if (editorSlot) editorSlot.innerHTML = renderEditorHtml(state.pattern, state.activeRowIndex, report);
-    }
-    renderOutputsOnly();
-    appEl!.querySelector<HTMLButtonElement>(`${slot} [data-action="select-finding"][data-row="${row}"][data-finding-index="${fi}"]`)?.focus({ preventScroll: true });
-    const cell = appEl!.querySelector<HTMLElement>(`[data-diagram-row="${row}"] .fabric-cell.highlighted`);
-    const strip = cell?.closest<HTMLElement>('.diagram-scroll');
-    if (cell && strip) {
-      const left = cell.getBoundingClientRect().left - strip.getBoundingClientRect().left;
-      if (left < 0 || left + cell.offsetWidth > strip.clientWidth) {
-        strip.scrollLeft += left - (strip.clientWidth - cell.offsetWidth) / 2;
-      }
-    }
+    inspectStitch(
+      { row, positions, instruction, findingIndex: fi, source: 'finding' },
+      `${slot} [data-action="select-finding"][data-row="${row}"][data-finding-index="${fi}"]`,
+    );
   } else if (action === 'select-cell' || action === 'select-token') {
     const row = Number(button.dataset.row);
     const instruction = Number(button.dataset.instruction);
     const positions = button.dataset.positions
       ? button.dataset.positions.split(',').map(Number).filter(n => !Number.isNaN(n))
       : [];
-    const prevRow = state.activeRowIndex;
-    state = selectStitchState(state, { row, positions, instruction, source: action === 'select-cell' ? 'diagram' : 'token' });
-    if (prevRow !== state.activeRowIndex) {
-      const { report } = evaluateState(state);
-      const editorSlot = appEl!.querySelector<HTMLElement>('#editor-slot');
-      if (editorSlot) editorSlot.innerHTML = renderEditorHtml(state.pattern, state.activeRowIndex, report);
-    }
-    renderOutputsOnly();
-    if (button.classList.contains('lineage-step-btn')) {
-      appEl!.querySelector<HTMLElement>(`.lineage-step-btn[data-row="${row}"][data-instruction="${instruction}"]`)
-        ?.focus({ preventScroll: true });
-    } else if (button.classList.contains('placement-chip-btn')) {
-      const panel = button.closest('[data-op-audit]') ? '[data-op-audit]' : '#baseline-slot';
-      appEl!.querySelector<HTMLElement>(`${panel} .placement-chip-btn[data-row="${row}"][data-instruction="${instruction}"]`)
-        ?.focus({ preventScroll: true });
-    } else if (button.classList.contains('ruler-cell')) {
-      appEl!.querySelector<HTMLElement>(`#baseline-slot .ruler-cell[data-row="${row}"][data-instruction="${instruction}"]`)
-        ?.focus({ preventScroll: true });
-    }
+    const slot = button.closest<HTMLElement>('[id$="-slot"]')?.id;
+    const origin = `${slot ? `#${slot} ` : ''}.${button.classList[0]}[data-action="${action}"][data-row="${row}"][data-instruction="${instruction}"]`;
+    inspectStitch({ row, positions, instruction, source: action === 'select-cell' ? 'diagram' : 'token' }, origin);
   } else if (action === 'trace-back') {
     runLineageTrace();
   } else if (action === 'set-expected-inc') {
     const idx = Math.min(Math.max(0, state.activeRowIndex), Math.max(0, state.pattern.rows.length - 1));
     const input = appEl!.querySelector<HTMLInputElement>('#expected-inc-input');
     state = setExpectedIncreasesState(state, idx, input?.value ?? '');
-    renderOutputsOnly();
-    appEl!.querySelector<HTMLInputElement>('#expected-inc-input')?.focus({ preventScroll: true });
-  } else if (action === 'reconfirm-expected-inc') {
-    const idx = Math.min(Math.max(0, state.activeRowIndex), Math.max(0, state.pattern.rows.length - 1));
-    state = reconfirmExpectedIncreasesState(state, idx);
     renderOutputsOnly();
     appEl!.querySelector<HTMLInputElement>('#expected-inc-input')?.focus({ preventScroll: true });
   } else if (action === 'clear-expected-inc') {
@@ -778,17 +782,10 @@ appEl.addEventListener('click', event => {
   } else if (action === 'select-missing-inc') {
     const row = Number(button.dataset.row);
     const position = Number(button.dataset.position);
-    state = selectStitchState(state, { row, positions: [position], source: 'expected-missing' });
-    renderOutputsOnly();
-    appEl!.querySelector<HTMLButtonElement>(`[data-action="select-missing-inc"][data-row="${row}"][data-position="${position}"]`)?.focus({ preventScroll: true });
-    const cell = appEl!.querySelector<HTMLElement>(`[data-diagram-row="${row}"] .fabric-cell.missing-highlight`);
-    const strip = cell?.closest<HTMLElement>('.diagram-scroll');
-    if (cell && strip) {
-      const left = cell.getBoundingClientRect().left - strip.getBoundingClientRect().left;
-      if (left < 0 || left + cell.offsetWidth > strip.clientWidth) {
-        strip.scrollLeft += left - (strip.clientWidth - cell.offsetWidth) / 2;
-      }
-    }
+    inspectStitch(
+      { row, positions: [position], source: 'expected-missing' },
+      `[data-action="select-missing-inc"][data-row="${row}"][data-position="${position}"]`,
+    );
   } else if (action === 'clear-trace') {
     state = clearLineageState(state);
     renderOutputsOnly();

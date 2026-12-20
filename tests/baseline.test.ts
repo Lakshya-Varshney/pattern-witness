@@ -259,7 +259,7 @@ describe('manual draft comparison', () => {
     const html = renderBaselineHtml(comp, true, null, '', draft.rows.length, baseSnap, draftReport);
     expect(html).toContain('data-aligned-ruler');
     expect(html).toContain('Output marker: gap 8 → gap 7');
-    expect(html).toContain('Marker consumed / unavailable');
+    expect(html).toContain('Marker consumed');
     expect(html).toContain('data-row="2" data-instruction="2" data-positions="7,8"');
 
     // Silent shaping move stays labeled Placement review rather than a check failure or marker loss.
@@ -279,7 +279,23 @@ describe('manual draft comparison', () => {
     const silentComp = compareBaseline(silentSnap, silentDraft, silentReport);
     const silentHtml = renderBaselineHtml(silentComp, true, null, '', 1, silentSnap, silentReport);
     expect(silentHtml).toContain('Placement review');
-    expect(silentHtml).not.toContain('Marker consumed / unavailable');
+    expect(silentHtml).not.toContain('Marker consumed');
     expect(silentHtml).not.toContain('Check regressed');
+  });
+
+  it('labels a new finding as a regression even when the mirror verdict was already failing', () => {
+    const base = clonePattern(EXAMPLES[0].pattern);
+    base.rows[0].text = 'sc inc 5sc inc';
+    const draft = clonePattern(base);
+    draft.rows[0].text = 'sc inc 3sc inc 2sc';
+    const snapshot = pinBaseline(base)!;
+    const report = checkPattern(draft);
+    expect(snapshot.report.rows[0].checks.mirror.verdict).toBe('fail');
+    expect(report.rows[0].checks.mirror.verdict).toBe('fail');
+    const comparison = compareBaseline(snapshot, draft, report);
+    expect(comparison).toMatchObject({ firstFinding: { finding: { positions: [6] } } });
+    const html = renderBaselineHtml(comparison, true, null, '', 1, snapshot, report);
+    expect(html).toContain('Check regressed');
+    expect(html).not.toContain('↔ Placement review');
   });
 });

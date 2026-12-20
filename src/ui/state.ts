@@ -26,12 +26,17 @@ const MAX_HISTORY = 50;
 export type InspectorTab = 'checks' | 'compare' | 'repair' | 'marker' | 'audit';
 export type MobileView = 'inspect' | 'edit' | 'compare';
 
+interface HistoryEntry {
+  pattern: PatternInput;
+  rowIds: string[];
+}
+
 export interface AppState extends ExpectedIncreaseSlice {
   exampleId: string;
   lastLoadedExampleId: string;
   pattern: PatternInput;
-  past: PatternInput[];
-  future: PatternInput[];
+  past: HistoryEntry[];
+  future: HistoryEntry[];
   activeRowIndex: number;
   repairRowIndex: number;
   preserve: Side;
@@ -65,12 +70,12 @@ export interface EvaluatedState {
   replacementPreview: ReplacementPreview | null;
 }
 
+function takeHistoryEntry(state: AppState): HistoryEntry {
+  return { pattern: clonePattern(state.pattern), rowIds: [...state.rowIds] };
+}
+
 function pushHistory(state: AppState): Pick<AppState, 'past' | 'future'> {
-  const prev = clonePattern(state.pattern);
-  const past = state.past.length >= MAX_HISTORY
-    ? [...state.past.slice(state.past.length - MAX_HISTORY + 1), prev]
-    : [...state.past, prev];
-  return { past, future: [] };
+  return { past: [...state.past, takeHistoryEntry(state)].slice(-MAX_HISTORY), future: [] };
 }
 
 export function createInitialState(exampleId = EXAMPLES[0].id): AppState {
@@ -217,13 +222,12 @@ export function openWitnessCaseState(state: AppState, baseline: BaselineSnapshot
 
 export function undoState(state: AppState): AppState {
   if (!state.past.length) return state;
-  const previous = state.past[state.past.length - 1];
+  const { pattern: previous, rowIds } = state.past[state.past.length - 1];
   const past = state.past.slice(0, -1);
-  const future = [clonePattern(state.pattern), ...state.future].slice(0, MAX_HISTORY);
-  const nextRowIds = previous.rows.length === state.rowIds.length ? state.rowIds : makeRowIds(previous.rows.length);
+  const future = [takeHistoryEntry(state), ...state.future].slice(0, MAX_HISTORY);
   return pruneInvalidLineage({
     ...state,
-    ...reconcileExpectedIncreases(previous, state, nextRowIds),
+    ...reconcileExpectedIncreases(previous, state, rowIds),
     exampleId: '',
     pattern: clonePattern(previous),
     past,
@@ -238,13 +242,12 @@ export function undoState(state: AppState): AppState {
 
 export function redoState(state: AppState): AppState {
   if (!state.future.length) return state;
-  const next = state.future[0];
+  const { pattern: next, rowIds } = state.future[0];
   const future = state.future.slice(1);
-  const past = [...state.past, clonePattern(state.pattern)].slice(-MAX_HISTORY);
-  const nextRowIds = next.rows.length === state.rowIds.length ? state.rowIds : makeRowIds(next.rows.length);
+  const past = [...state.past, takeHistoryEntry(state)].slice(-MAX_HISTORY);
   return pruneInvalidLineage({
     ...state,
-    ...reconcileExpectedIncreases(next, state, nextRowIds),
+    ...reconcileExpectedIncreases(next, state, rowIds),
     exampleId: '',
     pattern: clonePattern(next),
     past,
@@ -503,12 +506,6 @@ export function applyRepairState(state: AppState): AppState {
 
 export function setExpectedIncreasesState(state: AppState, rowIndex: number, raw: string): AppState {
   return { ...state, ...applyExpectedIncreasesInput(state.pattern, state, rowIndex, raw) };
-}
-
-export function reconfirmExpectedIncreasesState(state: AppState, rowIndex: number): AppState {
-  const target = state.expectedIncreases[rowIndex];
-  if (!target) return state;
-  return { ...state, ...applyExpectedIncreasesInput(state.pattern, state, rowIndex, target.raw) };
 }
 
 export function clearExpectedIncreasesState(state: AppState, rowIndex: number): AppState {

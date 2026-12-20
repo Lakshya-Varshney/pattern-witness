@@ -2373,13 +2373,6 @@ input.mono {
   margin: 4px 0 0;
 }
 
-.expected-inc-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-  margin-top: 8px;
-}
-
 .expected-inc-result {
   margin-top: 8px;
   padding: 8px 10px;
@@ -2507,10 +2500,16 @@ input.mono {
   align-items: center;
   gap: 6px;
   margin-bottom: 4px;
+  width: max-content;
 }
 
 .ruler-lane-label {
-  flex: 0 0 38px;
+  position: sticky;
+  left: 0;
+  z-index: 1;
+  flex: 0 0 44px;
+  padding: 4px 0;
+  background: var(--surface-side);
   font-size: 10px;
   font-weight: 700;
   text-transform: uppercase;
@@ -2520,22 +2519,23 @@ input.mono {
 .ruler-scroll {
   overflow-x: auto;
   min-width: 0;
-  flex: 1;
-  padding-bottom: 2px;
+  padding: 3px;
+  scroll-padding-inline-start: 52px;
 }
 
 .ruler-strip {
-  display: inline-flex;
-  align-items: center;
-  gap: 2px;
-  min-width: max-content;
+  display: grid;
+  grid-template-columns: repeat(var(--ruler-width), 34px);
+  grid-template-rows: 32px 12px;
+  gap: 1px 3px;
 }
 
 .ruler-cell {
+  grid-row: 1;
   display: inline-flex;
   flex-direction: column;
   align-items: center;
-  min-width: 23px;
+  justify-content: center;
   padding: 2px;
   border: 1px solid var(--border-control);
   border-radius: 4px;
@@ -2553,10 +2553,6 @@ button.ruler-cell {
 button.ruler-cell:hover {
   border-color: var(--selected);
   background: var(--accent-soft);
-}
-
-.ruler-cell.span-2 {
-  min-width: 48px;
 }
 
 .ruler-pos {
@@ -2602,11 +2598,13 @@ button.ruler-cell:hover {
 }
 
 .ruler-gap {
+  grid-row: 2;
+  justify-self: end;
+  transform: translateX(50%);
   font-family: var(--font-mono);
   font-size: 10px;
   font-weight: 800;
   color: var(--marker);
-  padding: 0 2px;
 }
 
 .ruler-meta {

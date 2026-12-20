@@ -9,11 +9,11 @@ export function renderExpectedIncreasesHtml(
   rowNumber: number,
   row: CheckedRow | undefined,
   target: ExpectedIncreaseTarget | null,
-  draftRaw: string,
+  draftRaw: string | undefined,
   error: string,
   selection: Selection | null,
 ): string {
-  const inputVal = draftRaw !== '' ? draftRaw : (target?.raw ?? '');
+  const inputVal = draftRaw ?? target?.raw ?? '';
   const placeholder = row ? `e.g. 2, ${Math.max(2, row.trace.inputWidth - 1)}…` : 'Trace row first…';
   const errorHtml = error
     ? `<p id="expected-inc-error" class="expected-inc-error" role="alert">${esc(error)}</p>`
@@ -27,10 +27,6 @@ export function renderExpectedIncreasesHtml(
     bodyHtml = `
       <div class="expected-inc-reconfirm" role="status" data-expected-inc-status="reconfirm">
         <p><strong>Reconfirmation required.</strong> ${esc(why)} Saved target: <code>${esc(target.positions.join(', '))}</code>.</p>
-        <div class="expected-inc-actions">
-          <button type="button" class="btn btn-small btn-primary" data-action="reconfirm-expected-inc">Reconfirm for Row ${rowNumber}</button>
-          <button type="button" class="btn btn-small" data-action="clear-expected-inc">Clear target</button>
-        </div>
       </div>
     `;
   } else {
@@ -115,7 +111,7 @@ export function renderExpectedIncreasesHtml(
           spellcheck="false"
           ${error ? 'aria-invalid="true" aria-describedby="expected-inc-error"' : ''}
         />
-        <button type="button" class="btn btn-small btn-primary" data-action="set-expected-inc">Compare</button>
+        <button type="button" class="btn btn-small btn-primary" data-action="set-expected-inc">${target?.needsReconfirm ? `Reconfirm for Row ${rowNumber}` : 'Compare'}</button>
         ${target ? '<button type="button" class="btn btn-small" data-action="clear-expected-inc">Clear</button>' : ''}
       </div>
       ${errorHtml}

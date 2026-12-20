@@ -95,7 +95,7 @@ describe('Rule Lab classification', () => {
 
     const loaded = loadLabPairState(edited, buildLabPair(8, 4, 'ltr', 2, 6).pattern);
     expect(loaded.pattern.rows[0].text).toBe('sc inc 3sc inc 2sc');
-    expect(loaded.past[loaded.past.length - 1].rows[0].text).toBe('sc inc 5sc inc');
+    expect(loaded.past[loaded.past.length - 1].pattern.rows[0].text).toBe('sc inc 5sc inc');
     expect(loaded.baseline).toBeNull();
   });
 });

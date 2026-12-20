@@ -7,7 +7,7 @@ function rowBadge(checked: CheckedRow | undefined, stoppedRow: number | undefine
       ? { cls: 'badge-fail', text: '✕ STOP' }
       : { cls: 'badge-unchecked', text: '— WAIT' };
   }
-  if (checked.trace.lostGaps.length > 0 && checked.checks.mirror.verdict === 'unavailable') {
+  if (checked.trace.lostGaps.length > 0) {
     return { cls: 'badge-unavailable', text: '! LOSS' };
   }
   const verdicts = [
@@ -20,7 +20,7 @@ function rowBadge(checked: CheckedRow | undefined, stoppedRow: number | undefine
   if (verdicts.includes('fail')) return { cls: 'badge-fail', text: '✕ FAIL' };
   if (verdicts.includes('unavailable')) return { cls: 'badge-unavailable', text: '! UNAVAIL' };
   if (verdicts.includes('pass')) return { cls: 'badge-pass', text: '✓ PASS' };
-  return { cls: 'badge-unchecked', text: '— OK' };
+  return { cls: 'badge-unchecked', text: '— UNCHECKED' };
 }
 
 export function renderRowNavListHtml(pattern: PatternInput, activeRowIndex: number, report?: Report): string {
