@@ -2,8 +2,8 @@
 
 - **Competition Deadline**: `2026-12-21T18:00:00Z` (December 21, 2026 at 11:30 PM IST)
 - **Feature Freeze Target**: `2026-12-21T12:00:00Z`
-- **Last Updated (UTC)**: `2026-12-20T13:52:10Z`
-- **Baseline Branch & Head**: `main` from `4376408` (`origin/main` — `Allow subpixel rounding in ruler check`) through `b75e18e` (Phase A), `6fea8f3` (Phase B), `de4b116` (Phase C), `d85b3fb` (Phase D), and `fe97c5c` (Gate 2 fixes & final verified code commit)
+- **Last Updated (UTC)**: `2026-12-20T14:50:00Z`
+- **Baseline Branch & Head**: `main` from `4376408` (`origin/main`) through `6e451b6` (`Fix intent history and file imports`) and **`0008dc3`** (`Add alternative replay, judge challenge, and Intent Test v2`)
 - **Runtime Baseline**: Node `v22.14.0`, npm `11.19.0`, Chromium `161.0.8219.4`
 
 ## Protected Working Tree State (Do Not Stash, Reset, Overwrite, or Sweep)
@@ -48,3 +48,16 @@
 | New runtime dependencies / NL parsing | `deferred` | Unnecessary bundle/supply-chain risk; outside deterministic crochet rules. |
 | Multi-row intent contracts / mixed footprints / 3D | `deferred` | Out of v1 competition scope; reserved for post-event research. |
 | Web Workers / caches / external integrations | `deferred` | Not needed within current performance targets (`100x200` load 198 ms, edit 22 ms). |
+
+
+---
+
+## Next Release Extension Milestones (`6e451b6` base, UTC `2026-12-20T14:29:28Z`)
+
+| ID | Scope | Acceptance Criterion | Verification | Commit | Status |
+| --- | --- | --- | --- | --- | --- |
+| `NR-A` | Baseline on `6e451b6` + plan | `npm run verify` & `npm run verify:browser` green; protected tree intact | `138/138` tests, `20/20` Chromium checks, `7` modified files preserved | `6e451b6` | `done` |
+| `NR-B` | Downstream alternative replay + witness export + 2-row fixture | `[1,8]` no regression; `[3,6]` & `[4,5]` consume origin `(0,6)` gap `7->8` at Row 2 `dec` `8–9`; read-only; witness CLI exit `1` | `149/149` tests (`alternative-replay.test.ts`), Chromium replay/fresh-reopen + CLI exit `1`, mutation caught (`31/31`) | `0008dc3` | `done` |
+| `NR-C` | Opt-in 30s judge challenge | Dynamic verdicts from Phase B replay, keyboard + `320px`, timed run | Chromium keyboard + `320px` overflow pass (`232 ms` clean-checkout automated run; `255 ms` working tree; human timing unmeasured) | `0008dc3` | `done` |
+| `NR-D` | Multi-row `pattern-witness-intent-test` v2 | Strict v1/v2 coexistence, per-target evaluation, CLI `2>1>0`, browser `Save all targets` + undo/redo | `intent-test-v2.test.ts` + `cli.test.ts` + `state.test.ts` + Chromium v2 flow + mutation caught (`31/31`) | `0008dc3` | `done` |
+| `NR-E` | Clean-checkout verification, benchmarks, review & handoff | All suites green from clean checkout, `dist/` verified, README & notes updated | Clean export `0008dc3`: `npm ci` (`0` vulns), `149/149` tests (`20` files), `vite build` (`51` modules), `23` Chromium `PASS`, `31/31` mutations, CLI `0`/`1`/`2`, `vite preview` `/` & `/pattern-witness/` HTTP `200`; `w24-100rows` median `23.10 ms`/p95 `27.04 ms`, `100x200` v2 median `10.60 ms`/p95 `11.22 ms` | `0008dc3` + docs commit | `done` |

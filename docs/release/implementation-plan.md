@@ -129,3 +129,18 @@ The following items are explicitly excluded from this release to preserve checke
 | Multi-row intent test contracts | Deferred beyond competition to keep v1 `pattern-witness-intent-test` single-row physical target unambiguous. |
 | Mixed shaping footprints, general solver expansion, or 3D rendering | Requires new topological/geometric semantics outside verified flat-row mirror/edge rules. |
 | Web Workers, persistent caches, or external tool integrations | Unnecessary complexity given current sub-200 ms `100x200` browser performance. |
+
+
+---
+
+## Next Release Extension (Baseline `6e451b6`, UTC `2026-12-20T14:29:28Z`)
+
+- **Goal**: (1) Replay passing placement alternatives through the full excerpt with candidate source linking and v1 witness export, (2) opt-in 30-second judge challenge on the reviewed 2-row marker-loss swatch, (3) portable multi-row `pattern-witness-intent-test` v2 (`targets` array) in core, CLI, and browser.
+- **Deadline / Freeze**: `2026-12-21T18:00:00Z` / feature freeze `2026-12-21T12:00:00Z`.
+- **Verified Baseline on `6e451b6`**: `npm run verify` exit `0` (`0` errors, 3 pre-existing `max-lines` warnings, `verify:rules` ok, `138/138` tests in `18` files, `vite build` 47 modules); `npm run verify:browser` exit `0` (`20/20` Chromium `161.0.8219.4` checks; `100x200`: load `244 ms`, edit `26 ms`, undo `142 ms`).
+- **Protected files**: Same 7 unstaged tracked files (`1481 insertions(+), 13 deletions(-)`) and untracked Vibe Coding Toolkit files preserved byte-for-byte.
+- **Pass/Fail Criteria**:
+  - **Phase B**: Reuses `checkPattern`, `compareReports`, `buildFocusedWitnessCase`, and `serializeWitnessCase`; preserves existing `findPassingAlternatives` and `suggestRepair`; exact match on reviewed 2-row fixture (`[1, 8]` no regression; `[3, 6]` and `[4, 5]` consume secondary marker origin foundation gap `6`, shifted `7 -> 8`, Row 2 `dec` instr `#2` physical `8–9`, counts `10, 9`, mirror `pass`); pre-existing findings separated from new regressions; read-only preview leaves draft, intent targets, baseline, and undo stack untouched; witness export replays identically in fresh browser and exits `1` in CLI.
+  - **Phase C**: Opt-in challenge in Judge tour; computes every verdict dynamically from Phase B replay; keyboard-operable, `320px` reflow clean, grayscale-legible, timed run recorded accurately without human-usability extrapolation.
+  - **Phase D**: `pattern-witness-intent-test` v2 (`targets` 2..100 unique ascending rows) with v1 coexistence, strict raw JSON scanner validation (escaped duplicate keys, cross-version rejection, BOM rejection, 256 KiB / 262,144 chars), single-trace per-target replay (`match` / `mismatch` / `unavailable`), CLI exit precedence `2 > 1 > 0`, browser `Save all targets` + unified `Open Intent Test` + single undoable load + width-change invalidation.
+  - **Phase E**: Clean-checkout `npm ci`, `npm test`, `npm run build`, `npm run verify:browser`, `npm run verify:mutations` (with new mutants for downstream marker loss and ignoring a later v2 target), `npm run preview`, max-size benchmarks, read-only review, and README/release-notes update.
