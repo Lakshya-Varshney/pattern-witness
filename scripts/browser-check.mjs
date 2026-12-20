@@ -55,6 +55,43 @@ try {
   await check(1, 'mirror', 'pass');
   console.log('PASS: chart-first layout, opt-in tour, keyboard tabs, rule switch, and undo');
 
+  // Expected increase positions: judge fixture (2 & 7 -> 3 & 6), validation, missing vs unexpected highlights, R->L (2 & 6), and reconfirm.
+  const expInput = page.locator('#expected-inc-input');
+  await expInput.fill('2, 2');
+  await page.getByRole('button', { name: 'Compare', exact: true }).click();
+  assert.match(await page.locator('#expected-inc-error').innerText(), /Duplicate position 2/);
+  await expInput.fill('0');
+  await expInput.press('Enter');
+  assert.match(await page.locator('#expected-inc-error').innerText(), /Invalid position "0"/);
+  await expInput.fill('2, 9');
+  await expInput.press('Enter');
+  assert.match(await page.locator('#expected-inc-error').innerText(), /out of range/i);
+  await expInput.fill('2, 7');
+  await expInput.press('Enter');
+  await page.locator('[data-expected-inc-status="match"]').waitFor();
+  await rowText.fill('2sc inc 2sc inc 2sc');
+  await check(1, 'count', 'pass');
+  await check(1, 'mirror', 'pass');
+  await page.locator('[data-expected-inc-status="mismatch"]').waitFor();
+  assert.match(await page.locator('[data-missing-list]').innerText(), /2[\s\S]*7/);
+  assert.match(await page.locator('[data-unexpected-list]').innerText(), /3[\s\S]*6/);
+  await page.locator('[data-action="select-cell"][data-row="1"][data-positions="3"].expected-chip-unexpected').click();
+  await page.locator('[data-diagram-row="1"] .fabric-cell.highlighted[data-positions="3"][data-instruction="3"]').waitFor();
+  assert.equal(await page.locator('[data-diagram-row="1"] .token-chip.highlighted').innerText(), 'inc');
+  await page.locator('[data-action="select-missing-inc"][data-row="1"][data-position="2"]').click();
+  await page.locator('[data-diagram-row="1"] .fabric-cell.missing-highlight[data-positions="2"]').waitFor();
+  assert.equal(await page.locator('[data-diagram-row="1"] .token-chip.highlighted').count(), 0);
+  await page.locator('#example-select').selectOption('eight-stitch-rtl');
+  await page.locator('[data-expected-inc-status="reconfirm"]').waitFor();
+  await page.getByRole('button', { name: 'Clear target' }).click();
+  await rowText.fill('2sc inc 3sc inc sc');
+  await expInput.fill('2, 6');
+  await expInput.press('Enter');
+  await page.locator('[data-expected-inc-status="match"]').waitFor();
+  assert.equal(await page.locator('[data-observed-list]').innerText(), '2, 6');
+  await page.getByRole('button', { name: 'Clear', exact: true }).click();
+  console.log('PASS: expected increase positions checks judge fixture, R->L (2 & 6), validation, missing/unexpected highlights, and reconfirm');
+
   await page.locator('#example-select').selectOption('eight-stitch-rtl');
   await rowText.fill('sc inc 3sc inc 2sc');
   await page.locator('.finding-btn[data-row="1"][data-positions="7"]').click();

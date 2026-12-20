@@ -12,7 +12,7 @@ export interface Selection {
   positions: number[];
   instruction?: number;
   findingIndex?: number;
-  source?: 'finding' | 'diagram' | 'token';
+  source?: 'finding' | 'diagram' | 'token' | 'expected-missing';
 }
 
 export interface FabricRowRenderOptions {
@@ -86,16 +86,22 @@ export function renderFabricRowHtml(
     }
   }
 
-  const selectedPositions = new Set(selection && selection.row === row.number ? selection.positions : []);
-  const missingSet = new Set(options.missingPositions ?? []);
+  const isMissingSelection = selection?.row === row.number && selection.source === 'expected-missing';
+  const selectedPositions = new Set(selection && selection.row === row.number && !isMissingSelection ? selection.positions : []);
+  const missingSet = new Set([
+    ...(options.missingPositions ?? []),
+    ...(isMissingSelection ? selection.positions : []),
+  ]);
 
   let cells = '';
   for (const op of opsPhysical) {
     const sortedInputs = [...op.inputs].sort((a, b) => a - b);
     const minPos = sortedInputs[0];
     const maxPos = sortedInputs[sortedInputs.length - 1];
-    const isSelected = sortedInputs.some(p => selectedPositions.has(p))
-      || (selection?.row === row.number && selection.instruction === op.instruction);
+    const isSelected = !isMissingSelection && (
+      sortedInputs.some(p => selectedPositions.has(p))
+      || (selection?.row === row.number && selection.instruction === op.instruction)
+    );
     const isError = !isSelected && sortedInputs.some(p => errorPositions.has(p));
     const isSwapFrom = swapRow === row.number && minPos === swapFrom;
     const isSwapTo = swapRow === row.number && minPos === swapTo;

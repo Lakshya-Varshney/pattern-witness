@@ -5,6 +5,7 @@ import { renderBaselineHtml } from './ui/baseline';
 import { renderChartStageHtml } from './ui/chart';
 import { renderEditorHtml, renderRowNavListHtml } from './ui/editor';
 import { esc } from './ui/escape';
+import { renderExpectedIncreasesHtml } from './ui/expected-increases';
 import { renderLineageHtml } from './ui/lineage';
 import { renderMarkerJourneyHtml } from './ui/marker-journey';
 import { buildLabPair } from './core/rule-lab';
@@ -26,6 +27,7 @@ import {
   applyReplacementState,
   cancelReplacementState,
   clearBaselineState,
+  clearExpectedIncreasesState,
   clearLineageState,
   createInitialState,
   evaluateState,
@@ -36,10 +38,12 @@ import {
   openWitnessCaseState,
   pinBaselineState,
   previewReplacementState,
+  reconfirmExpectedIncreasesState,
   redoState,
   removeRowState,
   resetExampleState,
   selectStitchState,
+  setExpectedIncreasesState,
   setFoundationField,
   setRowField,
   startNewSwatchState,
@@ -248,6 +252,7 @@ function syncHistoryButtons(): void {
 function renderOutputsOnly(): void {
   const { report, repair, effectiveRepairIndex, comparison, lineage, journeys, replacementPreview } = evaluateState(state);
   const chartSlot = appEl!.querySelector<HTMLElement>('#chart-slot');
+  const expectedSlot = appEl!.querySelector<HTMLDivElement>('#expected-inc-slot');
   const baselineSlot = appEl!.querySelector<HTMLDivElement>('#baseline-slot');
   const verdictSlot = appEl!.querySelector<HTMLDivElement>('#verdicts-slot');
   const repairSlot = appEl!.querySelector<HTMLDivElement>('#repair-slot');
@@ -257,6 +262,17 @@ function renderOutputsOnly(): void {
 
   if (chartSlot) {
     chartSlot.innerHTML = renderChartStageHtml(state.pattern, report, state.activeRowIndex, state.selection, repair, lineage);
+  }
+  if (expectedSlot) {
+    const idx = Math.min(Math.max(0, state.activeRowIndex), Math.max(0, state.pattern.rows.length - 1));
+    expectedSlot.innerHTML = renderExpectedIncreasesHtml(
+      idx + 1,
+      report.rows[idx],
+      state.expectedIncreases[idx] ?? null,
+      state.expectedIncreaseDraftRaw[idx] ?? '',
+      state.expectedIncreaseErrors[idx] ?? '',
+      state.selection,
+    );
   }
   if (baselineSlot) {
     baselineSlot.innerHTML = renderBaselineHtml(comparison, !report.stopped, state.selection, state.baselineNotice, state.pattern.rows.length);
@@ -306,6 +322,7 @@ function renderFull(): void {
         <section id="inspector-slot" class="col-inspector" aria-label="Inspector">
           ${renderInspectorTabsHtml(state.inspectorTab)}
           <div id="tab-panel-checks" class="inspector-panel" role="tabpanel" aria-labelledby="inspector-tab-checks" ${state.inspectorTab === 'checks' ? '' : 'hidden'}>
+            <div id="expected-inc-slot"></div>
             <div id="verdicts-slot"></div>
           </div>
           <div id="tab-panel-compare" class="inspector-panel" role="tabpanel" aria-labelledby="inspector-tab-compare" ${state.inspectorTab === 'compare' ? '' : 'hidden'}>
@@ -371,6 +388,9 @@ appEl.addEventListener('input', event => {
     renderOutputsOnly();
   } else if (field === 'replacement-gap') {
     invalidateReplacementPreview(target);
+  } else if (field === 'expected-inc') {
+    const idx = Math.min(Math.max(0, state.activeRowIndex), Math.max(0, state.pattern.rows.length - 1));
+    state = { ...state, expectedIncreaseDraftRaw: { ...state.expectedIncreaseDraftRaw, [idx]: target.value } };
   }
 });
 
@@ -607,6 +627,12 @@ appEl.addEventListener('keydown', event => {
   } else if (event.key === 'Enter' && target.id === 'replacement-gap-input') {
     event.preventDefault();
     runReplacementPreview();
+  } else if (event.key === 'Enter' && target.id === 'expected-inc-input') {
+    event.preventDefault();
+    const idx = Math.min(Math.max(0, state.activeRowIndex), Math.max(0, state.pattern.rows.length - 1));
+    state = setExpectedIncreasesState(state, idx, (target as HTMLInputElement).value);
+    renderOutputsOnly();
+    appEl!.querySelector<HTMLInputElement>('#expected-inc-input')?.focus({ preventScroll: true });
   }
 });
 
@@ -722,6 +748,36 @@ appEl.addEventListener('click', event => {
     }
   } else if (action === 'trace-back') {
     runLineageTrace();
+  } else if (action === 'set-expected-inc') {
+    const idx = Math.min(Math.max(0, state.activeRowIndex), Math.max(0, state.pattern.rows.length - 1));
+    const input = appEl!.querySelector<HTMLInputElement>('#expected-inc-input');
+    state = setExpectedIncreasesState(state, idx, input?.value ?? '');
+    renderOutputsOnly();
+    appEl!.querySelector<HTMLInputElement>('#expected-inc-input')?.focus({ preventScroll: true });
+  } else if (action === 'reconfirm-expected-inc') {
+    const idx = Math.min(Math.max(0, state.activeRowIndex), Math.max(0, state.pattern.rows.length - 1));
+    state = reconfirmExpectedIncreasesState(state, idx);
+    renderOutputsOnly();
+    appEl!.querySelector<HTMLInputElement>('#expected-inc-input')?.focus({ preventScroll: true });
+  } else if (action === 'clear-expected-inc') {
+    const idx = Math.min(Math.max(0, state.activeRowIndex), Math.max(0, state.pattern.rows.length - 1));
+    state = clearExpectedIncreasesState(state, idx);
+    renderOutputsOnly();
+    appEl!.querySelector<HTMLInputElement>('#expected-inc-input')?.focus({ preventScroll: true });
+  } else if (action === 'select-missing-inc') {
+    const row = Number(button.dataset.row);
+    const position = Number(button.dataset.position);
+    state = selectStitchState(state, { row, positions: [position], source: 'expected-missing' });
+    renderOutputsOnly();
+    appEl!.querySelector<HTMLButtonElement>(`[data-action="select-missing-inc"][data-row="${row}"][data-position="${position}"]`)?.focus({ preventScroll: true });
+    const cell = appEl!.querySelector<HTMLElement>(`[data-diagram-row="${row}"] .fabric-cell.missing-highlight`);
+    const strip = cell?.closest<HTMLElement>('.diagram-scroll');
+    if (cell && strip) {
+      const left = cell.getBoundingClientRect().left - strip.getBoundingClientRect().left;
+      if (left < 0 || left + cell.offsetWidth > strip.clientWidth) {
+        strip.scrollLeft += left - (strip.clientWidth - cell.offsetWidth) / 2;
+      }
+    }
   } else if (action === 'clear-trace') {
     state = clearLineageState(state);
     renderOutputsOnly();
