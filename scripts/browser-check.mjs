@@ -152,9 +152,13 @@ try {
   assert.match(await alignedRuler.locator('[data-aligned-row="2"]').innerText(), /Marker consumed/i);
   const row2Ruler = alignedRuler.locator('[data-aligned-row="2"]');
   const row2LastDecrease = row2Ruler.locator('.ruler-cell').filter({ hasText: '#9–10' });
-  assert.equal(await row2LastDecrease.count(), 2);
-  const offsets = await row2LastDecrease.evaluateAll(els => els.map(el => el.getBoundingClientRect().left));
-  assert.deepEqual(offsets, [offsets[0], offsets[0]]);
+  const assertRulerAlignment = async () => {
+    const offsets = await row2LastDecrease.evaluateAll(els => els.map(el => el.getBoundingClientRect().left));
+    assert.equal(offsets.length, 2);
+    // Native button and span bounds can round differently at a fractional origin.
+    assert.ok(Math.abs(offsets[0] - offsets[1]) < 1, `Physical columns should align within 1 CSS px (x: ${offsets.join(', ')})`);
+  };
+  await assertRulerAlignment();
   assert.equal(await row2Ruler.locator('.ruler-scroll').count(), 1);
   await alignedRuler.locator('.ruler-cell.ruler-loss[data-row="2"][data-positions="7,8"]').click();
   await page.locator('[data-diagram-row="2"] .fabric-cell.highlighted[data-positions="7,8"][data-instruction="2"]').waitFor();
@@ -623,8 +627,7 @@ try {
     return el.scrollLeft;
   });
   assert.ok(scrolled > 0);
-  const scrolledOffsets = await row2LastDecrease.evaluateAll(els => els.map(el => el.getBoundingClientRect().left));
-  assert.deepEqual(scrolledOffsets, [scrolledOffsets[0], scrolledOffsets[0]]);
+  await assertRulerAlignment();
   await baseline.locator('.ruler-cell.ruler-loss[data-row="2"]').click();
   await page.locator('#chart-slot .chart-stage').waitFor({ state: 'visible' });
   const chartLoss = page.locator('#chart-slot .fabric-cell.highlighted[data-positions="7,8"]');
