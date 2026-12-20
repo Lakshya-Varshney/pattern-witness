@@ -671,9 +671,14 @@ try {
   const intentCtx = await browser.newContext({ viewport: { width: 1440, height: 900 }, serviceWorkers: 'block' });
   const intentPage = await intentCtx.newPage();
   const intentErrors = [];
-  await intentCtx.route('**/*', route => externalOrigin(route.request().url()) ? route.abort() : route.continue());
+  const intentExpectedOrigin = new URL(url).origin;
+  const intentExternalOrigin = address => {
+    const request = new URL(address);
+    return ['http:', 'https:'].includes(request.protocol) && request.origin !== intentExpectedOrigin ? request.origin : null;
+  };
+  await intentCtx.route('**/*', route => intentExternalOrigin(route.request().url()) ? route.abort() : route.continue());
   intentCtx.on('request', request => {
-    const origin = externalOrigin(request.url());
+    const origin = intentExternalOrigin(request.url());
     if (origin) intentErrors.push(`Unexpected browser request to ${origin}`);
   });
   intentCtx.on('requestfailed', request => intentErrors.push(`Failed browser request for ${new URL(request.url()).pathname}`));

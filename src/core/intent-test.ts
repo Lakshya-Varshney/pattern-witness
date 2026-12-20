@@ -13,12 +13,7 @@ const MAX_JSON_DEPTH = 32;
 const FORBIDDEN_KEYS: ReadonlySet<string> = new Set(['__proto__', 'constructor', 'prototype']);
 const ENVELOPE_KEYS: ReadonlySet<string> = new Set(['format', 'version', 'pattern', 'target']);
 const TARGET_KEYS: ReadonlySet<string> = new Set(['row', 'inputWidth', 'increases']);
-const POSITIVE_INT_PATHS: ReadonlySet<string> = new Set([
-  'root.version',
-  'root.target.row',
-  'root.target.inputWidth',
-  'root.target.increases[*]',
-]);
+const POSITIVE_INT_PATHS: ReadonlySet<string> = new Set(['root.version', 'root.target.row', 'root.target.inputWidth', 'root.target.increases[*]']);
 
 export interface IntentTestTarget {
   row: number;
@@ -188,12 +183,7 @@ export function parseIntentTestJson(raw: string): IntentTestParseResult {
   if (typeof checkedIncreases === 'string') return { error: checkedIncreases };
 
   return {
-    intentTest: {
-      format: INTENT_TEST_FORMAT,
-      version: INTENT_TEST_VERSION,
-      pattern: patParsed.pattern,
-      target: { row, inputWidth, increases: checkedIncreases },
-    },
+    intentTest: { format: INTENT_TEST_FORMAT, version: INTENT_TEST_VERSION, pattern: patParsed.pattern, target: { row, inputWidth, increases: checkedIncreases } },
   };
 }
 
@@ -209,12 +199,7 @@ export function replayIntentTest(intentTest: IntentTestEnvelope): IntentTestRepl
     return {
       envelope: intentTest,
       report,
-      outcome: {
-        status: 'unavailable',
-        code: 'stopped',
-        row: report.stopped.row > 0 ? report.stopped.row : null,
-        reason: `Replay unavailable: excerpt stopped at ${loc}: ${report.stopped.message}`,
-      },
+      outcome: { status: 'unavailable', code: 'stopped', row: report.stopped.row > 0 ? report.stopped.row : null, reason: `Replay unavailable: excerpt stopped at ${loc}: ${report.stopped.message}` },
     };
   }
   const checkedRow = report.rows[target.row - 1];

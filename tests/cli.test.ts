@@ -219,4 +219,34 @@ describe('terminal checker', () => {
     expect(repairRejectsIntent.stdout).toBe('');
     expect(repairRejectsIntent.stderr).toContain('Intent test files do not support --repair');
   });
+
+  it('rejects BOM-prefixed and 262,145-byte intent test inputs without --intent on file and stdin', () => {
+    const matchRaw = fs.readFileSync(resolve('examples/intent-test-2-and-7.json'), 'utf8');
+    const bom = Buffer.from([0xef, 0xbb, 0xbf]);
+    const bomValid = Buffer.concat([bom, Buffer.from(matchRaw, 'utf8')]);
+    const valid262142 = Buffer.from(matchRaw + ' '.repeat(262_142 - Buffer.byteLength(matchRaw, 'utf8')), 'utf8');
+    expect(valid262142.byteLength).toBe(262_142);
+    const bomOversize262145 = Buffer.concat([bom, valid262142]);
+    expect(bomOversize262145.byteLength).toBe(262_145);
+
+    const tempDir = fs.mkdtempSync(path.join(tmpdir(), 'pw-cli-intent-bom-'));
+    try {
+      const cases = [
+        { name: 'bom-valid.json', payload: bomValid, errSub: 'UTF-8 BOM' },
+        { name: 'bom-262145.json', payload: bomOversize262145, errSub: '256 KiB' },
+      ] as const;
+
+      for (const { name, payload, errSub } of cases) {
+        const filePath = path.join(tempDir, name);
+        fs.writeFileSync(filePath, payload);
+        for (const res of [run([filePath]), run(['-'], payload)]) {
+          expect(res.status, res.stderr).toBe(2);
+          expect(res.stdout).toBe('');
+          expect(res.stderr).toContain(errSub);
+        }
+      }
+    } finally {
+      fs.rmSync(tempDir, { recursive: true, force: true });
+    }
+  });
 });

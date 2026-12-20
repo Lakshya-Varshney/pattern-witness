@@ -110,6 +110,8 @@ const code = bundled.outputFiles[0].text;
 const core = await import(`data:text/javascript;base64,${Buffer.from(code, 'utf8').toString('base64')}`);
 
 let raw;
+let rawExact;
+let rawByteLength = 0;
 try {
   const stream = fileArg === '-' ? process.stdin : fs.createReadStream(fileArg);
   const chunks = [];
@@ -123,10 +125,10 @@ try {
     }
     chunks.push(chunk);
   }
-  const decoder = wantIntent
-    ? new TextDecoder('utf-8', { fatal: true, ignoreBOM: true })
-    : new TextDecoder('utf-8', { fatal: true });
-  raw = decoder.decode(Buffer.concat(chunks));
+  const buf = Buffer.concat(chunks);
+  rawByteLength = buf.byteLength;
+  raw = new TextDecoder('utf-8', { fatal: true }).decode(buf);
+  rawExact = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(buf);
 } catch (err) {
   console.error(`Failed to read input: ${err instanceof Error ? err.message : String(err)}`);
   process.exit(2);
@@ -159,12 +161,12 @@ function runWitness(raw) {
   return witness.comparison.status === 'compared' && witness.comparison.firstRegression ? 1 : 0;
 }
 
-function runIntent(raw) {
+function runIntent(raw, byteLength = Buffer.byteLength(raw, 'utf8')) {
   if (wantRepair || hasRowFlag || hasPreserveFlag) {
     console.error('Intent test files do not support --repair, --row, or --preserve.');
     return 2;
   }
-  if (Buffer.byteLength(raw, 'utf8') > core.MAX_INTENT_TEST_BYTES) {
+  if (byteLength > core.MAX_INTENT_TEST_BYTES) {
     console.error('Intent test file exceeds the 256 KiB limit.');
     return 2;
   }
@@ -235,11 +237,11 @@ function runPattern(raw) {
 }
 
 if (wantIntent) {
-  process.exitCode = runIntent(raw);
+  process.exitCode = runIntent(rawExact, rawByteLength);
 } else if (wantWitness || core.isWitnessCaseEnvelope(raw)) {
   process.exitCode = runWitness(raw);
 } else if (core.isIntentTestEnvelope(raw)) {
-  process.exitCode = runIntent(raw);
+  process.exitCode = runIntent(rawExact, rawByteLength);
 } else {
   process.exitCode = runPattern(raw);
 }
