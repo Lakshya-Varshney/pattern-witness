@@ -6,7 +6,7 @@
 - **Deadline**: `2026-12-21T18:00:00Z` (December 21, 2026 at 11:30 PM IST)
 - **Feature Freeze Target**: `2026-12-21T12:00:00Z`
 - **Baseline Inspection UTC**: `2026-12-20T09:25:31Z` (Plan authored: `2026-12-20T09:27:34Z`)
-- **Repository**: `C:\Users\LAKSHYA VARSHNEY\Onedrive\documents\My-code\pattern-witness`
+- **Repository**: `Lakshya-Varshney/pattern-witness`
 - **Branch & Tracking**: `* main 4376408 [origin/main] Allow subpixel rounding in ruler check`
 - **Recent Commits (`git log -n 5 --oneline`)**:
   - `4376408` Allow subpixel rounding in ruler check
