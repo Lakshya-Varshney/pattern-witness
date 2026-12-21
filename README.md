@@ -4,7 +4,7 @@
 
 Pattern Witness checks where shaping occurs in a flat single-crochet excerpt. An author declares the placement rule, and the checker traces stitches through turns. A proposed repair keeps the stitch count and is replayed from the foundation before it can be applied. The browser app runs locally with no account, backend or external CDN. [Official Precision brief](https://codeolympics.com/winter-2026/brief/#precision)
 
-[Open the live demo](https://lakshya-varshney.github.io/pattern-witness/)
+[Open the live demo](https://lakshya-varshney.github.io/pattern-witness/) | [Watch the demo video](https://youtu.be/2AM31gNN5C8)
 
 ![Default workspace showing sticky physical stitch chart, expected increase positions, and mirror shaping passing at 2 and 7](docs/screenshots/overview.png)
 
